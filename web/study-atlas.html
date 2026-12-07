@@ -1374,7 +1374,12 @@ function paperProblemSource(row,question){
   const category=categoryFor(row.subject,question);
   const label=year+'年度 東京大学 前期 '+category+' '+question.replace(/^(物理|化学)/,'');
   if(category==='数学'&&/^[1-6]$/.test(question)){
-    if(year>=1981&&year<=2026)return {url:'https://evolton.jp/problems/tokyo/'+year+'/science/'+question+'/',label:label+'の問題を開く'};
+    if(year>=2017&&year<=2026)return {url:'https://evolton.jp/problems/tokyo/'+year+'/science/'+question+'/',label:label+'の問題を開く'};
+    // Evolton no longer serves individual papers for 1981–2016.
+    if(year>=1981&&year<=2016)return {
+      url:'https://toamano.github.io/Univ_EntranceExam_Math_Collection/problems/utokyo/zenki/'+year+'/#q'+question,
+      label:label+'の問題を開く',
+    };
     const page=paperTodaiMathPdfPages[year]?.[Number(question)-1];
     if(page)return {url:'https://tfurukawa-sci.com/data/utokyo_s_'+year+'_page.pdf#page='+page,label:label+'の問題PDFを開く'};
   }
