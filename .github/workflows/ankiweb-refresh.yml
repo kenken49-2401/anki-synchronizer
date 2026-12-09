@@ -48,12 +48,17 @@ permissions:
 
 # All Pages publishers share this group. Never cancel a successful refresh mid-deploy.
 concurrency:
-  group: pages
+  # A skipped UI-only refresh must not displace a pending Pages publisher.
+  group: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Atlas UI only:') && 'anki-ui-skip' || 'pages' }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || vars.ANKI_AUTO_SYNC_ENABLED == 'true'
+    # UI-only pushes are deployed by study-ui.yml, which reuses published ciphertext.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.ANKI_AUTO_SYNC_ENABLED == 'true' &&
+       (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Atlas UI only:')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: anki-sync

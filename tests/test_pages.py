@@ -376,3 +376,14 @@ def test_pages_anki_native_export_uses_requested_timezone_and_restores_process(t
     assert pages_site.main(['--source','ankiweb','--cached-media-only','--timezone','Asia/Tokyo','--output',str(tmp_path/'site')]) == 0
     assert observed == [('Asia/Tokyo',9)]
     assert os.environ.get('TZ') == previous
+
+
+def test_cards_keep_inert_math_and_label_unsupported_media():
+    raw = snapshot()
+    raw["cards"][0]["front"] = (
+        '<math href="https://invalid.example"><mfrac><mi>x</mi><mn>2</mn></mfrac>'
+        '<annotation-xml encoding="text/html"><img src="unsafe.png"></annotation-xml></math>'
+        '<svg onload="alert(1)"><text>hidden SVG</text></svg>'
+    )
+    safe = pages_site.prepare_snapshot(raw)["cards"][0]["front_html"]
+    assert safe == "<math><mfrac><mi>x</mi><mn>2</mn></mfrac></math><span>［表示できないメディア］</span>"

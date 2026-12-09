@@ -50,12 +50,17 @@ def validate_media(raw):
 
 class RichCard(HTMLParser):
     allowed = {'p', 'div', 'span', 'br', 'hr', 'strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'pre', 'code'}
-    hidden_tags = {'script', 'style', 'iframe', 'object', 'template', 'noscript', 'svg', 'math'}
+    math_tags = {'math', 'mrow', 'mi', 'mn', 'mo', 'mtext', 'mspace', 'mfrac',
+                 'msqrt', 'mroot', 'msub', 'msup', 'msubsup', 'munder', 'mover',
+                 'munderover', 'mtable', 'mtr', 'mtd', 'semantics'}
+    hidden_tags = {'script', 'style', 'iframe', 'object', 'template', 'noscript',
+                   'svg', 'audio', 'video', 'annotation', 'annotation-xml'}
     def __init__(self, media=None, answer_only=False):
         super().__init__(convert_charrefs=True)
         self.media = media or {}
         self.parts = []
         self.hidden = []
+        self.in_math = False
         self.answer_only = answer_only
         self.references = set()
     def handle_starttag(self, tag, attrs):
@@ -66,9 +71,17 @@ class RichCard(HTMLParser):
             self.answer_only = False
             return
         if tag in self.hidden_tags:
+            if not self.hidden and tag in {'svg', 'audio', 'video', 'iframe', 'object'}:
+                self.parts.append('<span>［表示できないメディア］</span>')
             self.hidden.append(tag)
         elif not self.hidden:
-            if tag == 'img':
+            if tag == 'math':
+                self.in_math = True
+                self.parts.append('<math>')
+            elif self.in_math:
+                if tag in self.math_tags:
+                    self.parts.append(f'<{tag}>')
+            elif tag == 'img':
                 name = filename(attrs.get('src'))
                 if name:
                     self.references.add(name)
@@ -82,11 +95,17 @@ class RichCard(HTMLParser):
     def handle_endtag(self, tag):
         if self.hidden:
             if self.hidden[-1] == tag: self.hidden.pop()
+        elif self.in_math:
+            if tag in self.math_tags:
+                self.parts.append(f'</{tag}>')
+            if tag == 'math':
+                self.in_math = False
         elif tag in self.allowed and tag not in {'br', 'hr'}:
             self.parts.append(f'</{tag}>')
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
-        if tag in self.hidden_tags: self.handle_endtag(tag)
+        if tag in self.hidden_tags or (self.in_math and tag in self.math_tags):
+            self.handle_endtag(tag)
     def handle_data(self, data):
         if not self.hidden: self.parts.append(escape(data))
 

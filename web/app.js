@@ -24,6 +24,7 @@ import { createNoteEditor } from "./note-editor.mjs";
 import { noteFingerprint } from "./note-edits.mjs";
 import { watchUpdates } from "./updates.mjs";
 import { observeCardMedia } from "./card-media.mjs";
+import { mountAnkiQuiz } from "./anki-quiz.mjs";
 import { clearReviewGuards, configureReviewToken, loadHiddenReviews, removeReviewToken, requestAnkiSync, submitAutomaticReview } from "./review-auto.mjs";
 import {
   tagRequest,
@@ -82,14 +83,20 @@ const icon = (name, size = 20) =>
 const views = {
   overview: "学習ダッシュボード",
   cards: "タグ別カード",
+  quiz: "Anki一問一答",
   insights: "学習の記録",
   settings: "接続・設定",
 };
+const quizEmbed = new URLSearchParams(location.search).get("embed") === "quiz";
+if (quizEmbed) document.documentElement.classList.add("quiz-embed");
+const sessionChannel = typeof BroadcastChannel === "function" ?
+  new BroadcastChannel("anki-atlas-lock:" + new URL("./", document.baseURI).pathname) : null;
+
 const state = {
   demo: new URLSearchParams(location.search).get("demo") === "1",
   snapshot: null,
   stats: null,
-  view: location.hash.slice(1) || "overview",
+  view: location.hash.slice(1) || (quizEmbed ? "quiz" : "overview"),
   tag: "",
   query: "",
   decks: [],
@@ -620,8 +627,9 @@ function shell() {
   if (!views[state.view]) state.view = "overview";
   const nav = (key, name) =>
     `<button class="nav-item ${state.view === key ? "active" : ""}" data-view="${key}" aria-label="${views[key]}" ${state.view === key ? 'aria-current="page"' : ""}>${icon(name)}<span>${views[key]}</span>${key === "cards" && state.snapshot ? `<small>${state.stats.cards}</small>` : ""}</button>`;
-  $("#app").innerHTML =
-    `<div class="app-layout"><aside class="sidebar"><a class="brand" href="${state.demo ? "?demo=1" : "./"}"><span class="brand-mark">A</span>Anki <strong>Atlas</strong></a><div class="workspace-label">MY WORKSPACE</div><nav aria-label="メインメニュー">${nav("overview", "grid")}${nav("cards", "cards")}${nav("insights", "chart")}<div class="nav-separator"></div>${nav("settings", "settings")}</nav><div class="sidebar-note"><span class="note-icon">✦</span><strong>知識は、つながると強い。</strong><p>カードをタグでまとめて、<br>学びのつながりを見つけよう。</p></div><div class="profile"><span class="avatar">${state.demo ? "D" : "A"}</span><div><strong>${esc(state.snapshot?.source.profile || "My Anki")}</strong><span>${state.demo ? "デモワークスペース" : "プライベートワークスペース"}</span></div><button class="icon-button" id="logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></aside><main class="main"><header class="topbar"><div class="breadcrumb">ワークスペース <span>/</span> <strong>${views[state.view]}</strong></div><div class="topbar-right">${state.demo ? '<span class="pill demo-pill">デモデータ</span>' : ""}<span class="private-label"><span class="status-dot"></span>プライベート</span><button class="icon-button header-logout" id="header-logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></header><div class="page-body">${state.demo ? '<div class="demo-notice">この画面はサンプルデータです。あなたのAnkiには接続していません。<a href="?">自分のAnkiを接続する →</a></div>' : ""}<div id="view">${view()}</div><footer>学びの積み重ねを、あなたのペースで。 <a href="./study-atlas.html">受験勉強管理（試作）</a><span>Anki Atlas · ${esc(state.timezone)}</span></footer></div></main></div>`;
+  $("#app").innerHTML = quizEmbed
+    ? `<main class="quiz-embed-main"><header class="quiz-embed-header"><nav aria-label="Ankiのメニュー">${nav("quiz", "cards")}${nav("settings", "settings")}</nav><button class="button subtle" id="logout">ログアウト</button></header><div id="view">${view()}</div></main>`
+    : `<div class="app-layout"><aside class="sidebar"><a class="brand" href="${state.demo ? "?demo=1" : "./"}"><span class="brand-mark">A</span>Anki <strong>Atlas</strong></a><div class="workspace-label">MY WORKSPACE</div><nav aria-label="メインメニュー">${nav("overview", "grid")}${nav("cards", "cards")}${nav("insights", "chart")}<div class="nav-separator"></div>${nav("settings", "settings")}</nav><div class="sidebar-note"><span class="note-icon">✦</span><strong>知識は、つながると強い。</strong><p>カードをタグでまとめて、<br>学びのつながりを見つけよう。</p></div><div class="profile"><span class="avatar">${state.demo ? "D" : "A"}</span><div><strong>${esc(state.snapshot?.source.profile || "My Anki")}</strong><span>${state.demo ? "デモワークスペース" : "プライベートワークスペース"}</span></div><button class="icon-button" id="logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></aside><main class="main"><header class="topbar"><div class="breadcrumb">ワークスペース <span>/</span> <strong>${views[state.view]}</strong></div><div class="topbar-right">${state.demo ? '<span class="pill demo-pill">デモデータ</span>' : ""}<span class="private-label"><span class="status-dot"></span>プライベート</span><button class="icon-button header-logout" id="header-logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></header><div class="page-body">${state.demo ? '<div class="demo-notice">この画面はサンプルデータです。あなたのAnkiには接続していません。<a href="?">自分のAnkiを接続する →</a></div>' : ""}<div id="view">${view()}</div><footer>学びの積み重ねを、あなたのペースで。 <a href="./study-atlas.html">受験勉強管理（試作）</a><span>Anki Atlas · ${esc(state.timezone)}</span></footer></div></main></div>`;
   document.querySelectorAll("[data-view]").forEach((el) => {
     el.dataset.bound = "1";
     el.addEventListener("click", () => navigate(el.dataset.view));
@@ -644,16 +652,12 @@ function shell() {
             return;
           }
         }
-        state.masterKey = null;
-        revokeMediaURLs(state.mediaURLs);
-        state.snapshot = null;
-        state.stats = null;
-        state.expanded.clear();
-        state.tagChanges.clear();
-        noteEditor.reset();
-        state.baseSnapshot = null;
+        lockSession();
+        sessionChannel?.postMessage("logout");
       }
-      location.assign(location.pathname);
+      const destination = quizEmbed ? location.pathname + "?embed=quiz#quiz" : location.pathname;
+      if (destination === location.pathname + location.search + location.hash) login();
+      else location.assign(destination);
     }),
   );
   paintCharts();
@@ -689,6 +693,7 @@ function view() {
         "まずはAnkiを接続して、学習の景色を広げましょう。",
       ) + empty()
     );
+  if (state.view === "quiz") return '<section class="anki-quiz-toolbar"><h1>Anki一問一答</h1><button class="button subtle" id="refresh">表示を更新</button></section><div id="anki-quiz"></div>';
   if (state.view === "cards") return cardsView();
   if (state.view === "insights") return insights();
   return overview();
@@ -861,8 +866,10 @@ function cardHTML(card, side) {
       " ",
     ),
   );
+  const mathTags = "math mrow mi mn mo mtext mspace mfrac msqrt mroot msub msup msubsup munder mover munderover mtable mtr mtd semantics".split(" ");
   for (const node of [...template.content.querySelectorAll("*")]) {
-    if (!allowed.has(node.tagName)) {
+    const math = node.namespaceURI === "http://www.w3.org/1998/Math/MathML" && mathTags.includes(node.localName);
+    if (!allowed.has(node.tagName) && !math) {
       node.replaceWith(document.createTextNode(node.textContent));
       continue;
     }
@@ -1057,6 +1064,15 @@ function paintCharts() {
   });
 }
 function bindView() {
+  const quiz = $("#anki-quiz");
+  if (quiz) {
+    const key = state.masterKey;
+    mountAnkiQuiz(quiz, {
+      snapshot: state.baseSnapshot, key, cardHTML, bindMedia,
+      isCurrent: () => state.masterKey === key,
+      notify: toast,
+    });
+  }
   document.querySelectorAll("[data-sync-now]").forEach((button) => button.addEventListener("click", async () => {
     if (state.busy || state.demo || !state.masterKey) return;
     state.busy = true;
@@ -1346,10 +1362,12 @@ async function refresh(notify = false) {
     return;
   }
   state.busy = true;
+  const key = state.masterKey;
   try {
     const snapshot = state.demo
       ? await demoSnapshot()
-      : await decryptPackage(await fetchPackage(), state.masterKey);
+      : await decryptPackage(await fetchPackage(), key);
+    if (state.masterKey !== key) return;
     if (
       state.tagChanges.size &&
       state.baseSnapshot &&
@@ -1364,10 +1382,15 @@ async function refresh(notify = false) {
     withTagChanges(snapshot, state.tagChanges);
     const urls = state.demo
       ? new Map()
-      : await createMediaURLs(snapshot, state.masterKey);
+      : await createMediaURLs(snapshot, key);
+    if (state.masterKey !== key) {
+      revokeMediaURLs(urls);
+      return;
+    }
     revokeMediaURLs(state.mediaURLs);
     state.mediaURLs = urls;
     await reconcileTagDraft(snapshot);
+    if (state.masterKey !== key) return;
     setSnapshot(snapshot);
     shell();
     if (notify)
@@ -1422,6 +1445,7 @@ watchUpdates({
   safe: () =>
     !state.busy &&
     !state.tagBusy &&
+    !$("#anki-quiz[aria-busy]") &&
     !noteEditor.unsafe &&
     !(state.tagStorageError && state.tagChanges.size) &&
     !document.querySelector("dialog[open]") &&
@@ -1440,7 +1464,7 @@ watchUpdates({
   storage: sessionStorage,
 });
 
-window.addEventListener("pagehide", () => {
+function lockSession() {
   state.masterKey = null;
   revokeMediaURLs(state.mediaURLs);
   state.snapshot = null;
@@ -1450,7 +1474,14 @@ window.addEventListener("pagehide", () => {
   noteEditor.reset();
   state.baseSnapshot = null;
   $("#app").replaceChildren();
+}
+sessionChannel?.addEventListener("message", (event) => {
+  if (event.data !== "logout" || state.demo || !state.masterKey) return;
+  lockSession();
+  state.deviceRemembered = false;
+  login();
 });
+window.addEventListener("pagehide", lockSession);
 window.addEventListener("beforeunload", (event) => {
   if (
     state.tagBusy ||

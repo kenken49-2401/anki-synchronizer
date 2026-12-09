@@ -65,16 +65,38 @@ export async function loadHiddenReviews(key) {
     .filter(([, entry]) => entry?.hide === true && typeof entry.version === "string")
     .map(([id, entry]) => [Number(id), entry.version]));
 }
-export async function submitAutomaticReview(key, card, rating) {
+export async function loadReviewStatus(key) {
+  const data = await locked(() => read(key));
+  return {
+    configured: Boolean(data.token),
+    pending: new Map(Object.entries(data.pending).map(([id, entry]) => [Number(id), entry.version])),
+    quizAttempts: new Set(Object.keys(data.quizAttempts ?? {})),
+  };
+}
+
+export async function submitAutomaticReview(key, card, rating, { quizEventId, isCurrent = () => true } = {}) {
   return locked(async () => {
     const data = await read(key), id = String(card.id);
     if (!data.token) throw new Error("接続・設定で回答の自動送信を設定してください。");
     if (data.pending[id]?.version === card.review_version) throw new Error("このカードの回答は送信済みか確認待ちです。Ankiの履歴と更新を確認してください。");
-    const payload = {format: "anki-atlas-review", version: 1, request_id: crypto.randomUUID(), card_id: card.id, review_version: card.review_version, rating};
+    const quizKey = id + ":" + card.review_version;
+    if (quizEventId && data.quizAttempts?.[quizKey])
+      throw new Error("このカード版はクイズから送信を試行済みです。Ankiの履歴と更新を確認してください。");
+    const payload = {format: "anki-atlas-review", version: 1, request_id: quizEventId ?? crypto.randomUUID(), card_id: card.id, review_version: card.review_version, rating};
     const encrypted = JSON.stringify(await encryptData(payload, key));
     const request = reviewRequest(encrypted);
+    if (!isCurrent()) throw new Error("クイズを開き直してください。");
+    const existing = data.pending[id];
     data.pending[id] = {version: card.review_version, request_id: payload.request_id};
+    if (quizEventId) (data.quizAttempts ??= {})[quizKey] = quizEventId;
     await save(key, data);
+    if (!isCurrent()) {
+      if (existing) data.pending[id] = existing;
+      else delete data.pending[id];
+      if (quizEventId) delete data.quizAttempts[quizKey];
+      await save(key, data);
+      throw new Error("クイズを開き直してください。");
+    }
     let response;
     try {
       response = await fetch(API, {method: "POST", headers: headers(data.token), redirect: "error", body: JSON.stringify({title: REVIEW_TITLE, body: request.body})});
@@ -85,7 +107,10 @@ export async function submitAutomaticReview(key, card, rating) {
       // GitHub rejected the request; no issue was created. Retain the guard on
       // server errors, whose outcome can be ambiguous.
       if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-        delete data.pending[id]; await save(key, data);
+        if (existing) data.pending[id] = existing;
+        else delete data.pending[id];
+        if (quizEventId) delete data.quizAttempts[quizKey];
+        await save(key, data);
         throw new Error(`GitHubに送信できませんでした（HTTP ${response.status}）。設定を確認してください。`);
       }
       throw new Error("送信結果を確認できません。GitHubのIssuesを確認し、自動で再送しないでください。");

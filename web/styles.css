@@ -2830,3 +2830,39 @@ button.heat-cell:focus-visible {
     padding: 16px;
   }
 }
+
+.quiz-embed .login-layout { display: block; min-height: auto; }
+.quiz-embed .login-story,
+.quiz-embed .login-divider,
+.quiz-embed .login-divider + a { display: none; }
+.quiz-embed .login-main { padding: 24px 16px; min-height: auto; }
+.quiz-embed-main { padding: 12px clamp(8px, 3vw, 24px) 32px; }
+.quiz-embed-header, .quiz-embed-header nav, .anki-quiz-toolbar, .anki-quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.quiz-embed-header, .anki-quiz-toolbar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.quiz-embed-header .nav-item { width: auto; min-height: 44px; }
+.anki-quiz-toolbar h1 { margin-block: 8px; }
+#anki-quiz { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.anki-quiz-panel { padding: clamp(12px, 3vw, 24px); min-width: 0; }
+.anki-quiz-panel:empty { display: none; }
+.anki-quiz-panel h2 { margin-top: 0; }
+.anki-quiz-panel select { display: block; max-width: 100%; margin-block: 6px 12px; }
+.anki-quiz-panel h3 { margin-bottom: 6px; }
+.anki-quiz-panel .button { min-height: 44px; white-space: normal; }
+.anki-quiz-panel details + details { margin-top: 12px; }
+.anki-quiz-panel summary { cursor: pointer; min-height: 36px; }
+.anki-quiz-side {
+  padding: 12px;
+  margin-bottom: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.anki-quiz-side img { max-width: 100%; height: auto; }

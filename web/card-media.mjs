@@ -3,7 +3,7 @@ export function observeCardMedia(root, media, isCurrent, Observer = globalThis.I
   if (!media.loadImage) return () => {};
   let active = true, running = false;
   const pending = new Set();
-  const cards = [...root.querySelectorAll('.study-card')];
+  const cards = [...root.querySelectorAll('.study-card, .anki-quiz-card')];
   const load = async (image) => {
     const id = image.dataset.mediaId;
     if (!id) return;
@@ -38,7 +38,7 @@ export function observeCardMedia(root, media, isCurrent, Observer = globalThis.I
       const card = cards.find(item => pending.has(item));
       if (!card) break;
       pending.delete(card);
-      for (const image of card.querySelectorAll('.card-question img[data-media-id], .answer-content img[data-media-id]')) {
+      for (const image of card.querySelectorAll('.card-question img[data-media-id], .answer-content img[data-media-id], .anki-quiz-side img[data-media-id]')) {
         if (!active || !isCurrent() || !card.isConnected) break;
         await load(image);
       }
