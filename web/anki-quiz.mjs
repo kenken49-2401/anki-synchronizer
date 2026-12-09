@@ -27,7 +27,7 @@ const timestamp = (ms) => new Date(ms).toLocaleString("ja-JP", { dateStyle: "med
 const description = (card) => `${card.deck} · ${card.front?.trim().slice(0, 64) || "図・書式付きカード"} · #${card.id}`;
 const sameSource = (a, b) => a.source.kind === b.source.kind && a.source.profile === b.source.profile;
 
-export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurrent, notify }) {
+export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurrent, notify, mode = "all" }) {
   if (!key) {
     root.replaceChildren(el("p", "Ankiクイズは閲覧パスワードでログインすると利用できます。"));
     return;
@@ -37,7 +37,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   const practice = el("section", undefined, "panel anki-quiz-panel");
   const management = el("section", undefined, "panel anki-quiz-panel");
   const sync = el("section", undefined, "panel anki-quiz-panel");
-  root.replaceChildren(progress, practice, management, sync);
+  root.replaceChildren(progress, ...(mode === "practice" ? [practice] : mode === "stats" ? [management, sync] : [practice, management, sync]));
 
   const live = () => root.isConnected && isCurrent();
   const counts = reviewCounts(snapshot);
@@ -48,6 +48,10 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   let deckIndex = 0;
   let profile, history, selected, revealed = false, busy = false;
   let logLimit = 25;
+  let reportFilter = "all";
+  let reportLimit = 25;
+  let reportDeck = "";
+  let reviewStatus;
   let preview;
   let syncMessage = "";
 
@@ -237,15 +241,59 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
     } else {
       logs.append(el("p", "クイズの回答はまだありません。"));
     }
-    management.append(pauses, unsupported, logs);
+    const results = el("details");
+    results.open = Boolean(open[3]);
+    results.append(el("summary", "カード別の成績"));
+    const label = el("label", "表示するカード ");
+    const filter = el("select");
+    filter.append(new Option("すべて", "all"), new Option("前回不正解", "wrong"),
+      new Option("クイズ未回答", "new"), new Option("出題休止中", "paused"));
+    filter.value = reportFilter;
+    filter.addEventListener("change", () => {
+      reportFilter = filter.value;
+      reportLimit = 25;
+      renderManagement();
+      management.querySelectorAll("select")[1]?.focus();
+    });
+    label.append(filter);
+    const deckLabel = el("label", "成績のデッキ ");
+    const deckFilter = el("select");
+    deckFilter.append(new Option("すべてのデッキ", ""), ...decks.filter(Boolean).map(deck => new Option(deck, deck)));
+    deckFilter.value = reportDeck;
+    deckFilter.addEventListener("change", () => {
+      reportDeck = deckFilter.value;
+      reportLimit = 25;
+      renderManagement();
+      management.querySelector("select")?.focus();
+    });
+    deckLabel.append(deckFilter);
+    results.append(deckLabel, label);
+    const matches = snapshot.cards.filter((card) => {
+      if (reportDeck && card.deck !== reportDeck) return false;
+      const last = history.byCard.get(card.id)?.[0];
+      return reportFilter === "all" || (reportFilter === "wrong" && last?.correct === false) ||
+        (reportFilter === "new" && !last) || (reportFilter === "paused" && profile.paused[card.id]);
+    });
+    const rows = el("ul");
+    for (const card of matches.slice(0, reportLimit)) {
+      const quiz = quizRate(profile, card.id, history.byCard.get(card.id) ?? []);
+      rows.append(el("li", `${description(card)} · クイズ${quiz.initial ? "（Anki初期値）" : ""} ${rateText(quiz)} · Anki ${rateText(counts.get(card.id))}`));
+    }
+    results.append(el("p", `${matches.length}枚`), rows);
+    if (matches.length > reportLimit) results.append(action("カードをさらに表示", () => {
+      reportLimit += 25;
+      renderManagement();
+    }));
+    management.append(pauses, unsupported, logs, results);
   }
 
   async function currentCandidates() {
-    const fresh = await decryptPackage(await fetchPackage(), key);
+    const fresh = await decryptPackage(await fetchPackage(new URL("./snapshot.enc.json", import.meta.url)), key);
     if (!live()) throw new Error("クイズを開き直してください。");
     if (!sameSource(fresh, snapshot) || Date.parse(fresh.synced_at) < Date.parse(snapshot.synced_at))
       throw new Error("公開データが変わりました。「表示を更新」で最新のカードを確認してください。");
     const guards = await loadReviewStatus(key);
+    reviewStatus = guards;
     const value = await withProfile(snapshot, counts);
     return { ...writebackCandidates(fresh, value, quizHistory(value), guards, Date.now()), syncedAt: Date.parse(fresh.synced_at) };
   }
@@ -261,6 +309,12 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
         if (!live()) return;
         preview = result;
       }, true)));
+    if (reviewStatus) {
+      const held = snapshot.cards.filter((card) => card.review_version &&
+        (reviewStatus.pending.get(card.id) === card.review_version ||
+         reviewStatus.quizAttempts.has(reviewKey(card)))).length;
+      sync.append(el("p", `この端末の送信済み・確認待ち（現在のカード版） ${held}枚`, "muted"));
+    }
     if (syncMessage) {
       const status = el("p", syncMessage);
       status.setAttribute("role", "status");
@@ -305,8 +359,11 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
           sent++;
         }
       } catch (error) {
+        reviewStatus = await loadReviewStatus(key).catch(() => reviewStatus);
         throw new Error(`${sent}件を受け付け、残りは停止しました。 ${error.message}`);
       }
+      if (!live()) return;
+      reviewStatus = await loadReviewStatus(key).catch(() => reviewStatus);
       if (!live()) return;
       syncMessage = `${sent}件の送信を受け付けました。定期同期後にAnkiとGitHubのIssuesで反映を確認してください。`;
       notify(syncMessage);
@@ -314,14 +371,17 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   }
 
   function render() {
-    renderPractice();
-    renderManagement();
-    renderSync();
+    if (mode !== "stats") renderPractice();
+    if (mode !== "practice") {
+      renderManagement();
+      renderSync();
+    }
     bindMedia();
   }
 
   void run(async () => {
     rememberProfile(await withProfile(snapshot, counts));
+    if (mode !== "practice") reviewStatus = await loadReviewStatus(key).catch(() => undefined);
     if (!live()) return;
     selectNext();
     progress.textContent = `公開データ更新 ${timestamp(Date.parse(snapshot.synced_at))} · クイズ履歴はこの端末に暗号化保存`;

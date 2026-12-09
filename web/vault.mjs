@@ -197,10 +197,10 @@ const MEDIA_CACHE_LIMIT = 24;
 async function openMediaCache() {
   try { return globalThis.caches ? await globalThis.caches.open(MEDIA_CACHE) : null; } catch { return null; }
 }
-async function cacheMedia(cache, name, encrypted) {
+async function cacheMedia(cache, url, encrypted) {
   if (!cache) return;
   try {
-    await cache.put('./' + name, new Response(JSON.stringify(encrypted), {headers:{'Content-Type':'application/json'}}));
+    await cache.put(url, new Response(JSON.stringify(encrypted), {headers:{'Content-Type':'application/json'}}));
     const keys = await cache.keys();
     for (const key of keys.slice(0, Math.max(0, keys.length - MEDIA_CACHE_LIMIT))) await cache.delete(key);
   } catch { /* Cache is optional: private browsing and full storage must still work. */ }
@@ -210,26 +210,26 @@ async function decodedMediaPackage(encrypted, masterKey) {
   if (part?.schema_version !== 1 || !part.media || part.media_index || part.media_packages) throw new Error('画像データの形式が正しくありません。');
   return createMediaURLs({media:part.media}, masterKey);
 }
-async function loadMediaPackage(name, masterKey) {
+async function loadMediaPackage(name, masterKey, assetURL) {
   const cache = await openMediaCache();
   if (cache) {
     try {
-      const response = await cache.match('./' + name);
+      const response = await cache.match(assetURL(name));
       if (response) {
         const text = await response.text();
         if (text.length > 8 * 1024 * 1024) throw new Error('画像データが大きすぎます。');
         return await decodedMediaPackage(JSON.parse(text), masterKey);
       }
-    } catch { try { await cache.delete('./' + name); } catch {} }
+    } catch { try { await cache.delete(assetURL(name)); } catch {} }
   }
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const encrypted = await fetchPackage('./' + name, 8 * 1024 * 1024, {signal:controller.signal});
+      const encrypted = await fetchPackage(assetURL(name), 8 * 1024 * 1024, {signal:controller.signal});
       const loaded = await decodedMediaPackage(encrypted, masterKey);
-      void cacheMedia(cache, name, encrypted);
+      void cacheMedia(cache, assetURL(name), encrypted);
       return loaded;
     } catch (error) { lastError = error; }
     finally { clearTimeout(timer); }
@@ -238,7 +238,7 @@ async function loadMediaPackage(name, masterKey) {
   throw lastError || new Error('画像を読み込めません。');
 }
 
-export async function createMediaURLs(snapshot, masterKey) {
+export async function createMediaURLs(snapshot, masterKey, assetURL = (name) => "./" + name) {
   const urls = new Map();
   let total = 0, count = 0;
   const names = new Set();
@@ -323,7 +323,7 @@ export async function createMediaURLs(snapshot, masterKey) {
         if (!pending.has(name)) {
           const task = withSlot(async () => {
             if (closed) throw new Error("画像の読み込みを中止しました。");
-            const loaded = await loadMediaPackage(name, masterKey);
+            const loaded = await loadMediaPackage(name, masterKey, assetURL);
             if (closed) { revokeMediaURLs(loaded); throw new Error("画像の読み込みを中止しました。"); }
             const ids = [];
             for (const [hash, url] of loaded) {
@@ -345,7 +345,7 @@ export async function createMediaURLs(snapshot, masterKey) {
     }
     for (const name of packages) {
       if (!masterKey || typeof name !== "string" || !/^media-[a-f0-9]{64}\.enc\.json$/.test(name)) throw new Error();
-      const part = await decryptData(await fetchPackage("./" + name, 8 * 1024 * 1024), masterKey);
+      const part = await decryptData(await fetchPackage(assetURL(name), 8 * 1024 * 1024), masterKey);
       if (part?.schema_version !== 1 || !part.media) throw new Error();
       await addMedia(part.media);
     }

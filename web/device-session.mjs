@@ -39,12 +39,12 @@ function validKey(key, env) {
 
 // Environment injection also lets storage error paths be tested without adding
 // a dependency. Default exports below use the actual browser environment.
-export function createDeviceSessionStore(env = globalThis) {
+export function createDeviceSessionStore(env = globalThis, baseURL) {
   function settings() {
     try {
       if (!env.isSecureContext || !env.crypto?.subtle || !env.indexedDB)
         throw new DeviceSessionError("unavailable");
-      const path = new URL("./", env.document.baseURI).pathname;
+      const path = new URL("./", baseURL ?? env.document.baseURI).pathname;
       // GitHub Pages repositories share an origin; each app directory gets its
       // own database. Query strings and index.html do not change its identity.
       return { factory: env.indexedDB, name: "anki-atlas-device:v1:" + path };
@@ -165,7 +165,7 @@ export function createDeviceSessionStore(env = globalThis) {
   };
 }
 
-const device = createDeviceSessionStore();
+const device = createDeviceSessionStore(globalThis, import.meta.url);
 export const rememberDevice = device.rememberDevice;
 export const loadDeviceKey = device.loadDeviceKey;
 export const forgetDevice = device.forgetDevice;

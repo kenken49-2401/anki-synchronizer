@@ -1,7 +1,7 @@
 import { encryptData, decryptData } from "./vault.mjs";
 import { reviewRequest, TAG_REPOSITORY, REVIEW_TITLE } from "./tag-queue.mjs";
 
-const SLOT = `atlas-review-auto:v1:${new URL("./", document.baseURI).pathname}`;
+const SLOT = `atlas-review-auto:v1:${new URL("./", import.meta.url).pathname}`;
 const API = `https://api.github.com/repos/${TAG_REPOSITORY}/issues`;
 const lockName = SLOT + ":lock";
 

@@ -118,7 +118,7 @@ export function writebackCandidates(snapshot, profile, history, guards, now) {
 }
 
 export async function updateQuiz(key, action) {
-  const slot = "anki-atlas-quiz:v1:" + new URL("./", document.baseURI).pathname;
+  const slot = "anki-atlas-quiz:v1:" + new URL("./", import.meta.url).pathname;
   if (!navigator.locks) throw new Error("このブラウザーではクイズの競合を防止できません。");
   return navigator.locks.request(slot, async () => {
     const saved = localStorage.getItem(slot);
