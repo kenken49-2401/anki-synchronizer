@@ -46,7 +46,47 @@ def fixture():
     return raw
 
 
-def exercise(url, site, raw):
+def check_deck_tree(page):
+    tree = page.get_by_role('group', name='出題デッキ')
+    organic = tree.get_by_role('button', name='化学 / 有機', exact=True)
+    inorganic = tree.get_by_role('button', name='化学 / 無機', exact=True)
+    chemistry = tree.locator('summary[aria-label="化学の子デッキ"]')
+    expect(organic).to_be_hidden()
+    chemistry.click()
+    expect(organic).to_be_visible()
+    expect(tree.get_by_role('button', name='すべてのデッキ')).to_have_attribute('aria-pressed', 'true')
+    chemistry.click()
+    expect(organic).to_be_hidden()
+    chemistry.click()
+    inorganic.click()
+    expect(inorganic).to_have_attribute('aria-pressed', 'true')
+    expect(page.get_by_text('Reverse question', exact=True)).to_be_visible()
+    organic.click()
+    expect(page.get_by_text('SYNTHETIC_CARD_101', exact=True)).to_be_visible()
+    tree.get_by_role('button', name='化学を選択', exact=True).click()
+    expect(page.get_by_text('SYNTHETIC_CARD_101', exact=True)).to_be_visible()
+    tree.get_by_label('子デッキも含める').uncheck()
+    expect(page.get_by_text('Cloze […]', exact=True)).to_be_visible()
+
+    tree.locator('summary[aria-label="生物の子デッキ"]').click()
+    expect(tree.get_by_role('button', name='生物を選択')).to_have_count(0)
+    tree.locator('summary[aria-label="生物 / 分類の子デッキ"]').click()
+    expect(tree.get_by_role('button', name='生物 / 分類 / 有機', exact=True)).to_be_visible()
+    expect(organic).to_be_visible()
+    assert page.evaluate('innerWidth === 360 && document.documentElement.scrollWidth === innerWidth')
+
+    page.get_by_role('link', name='成績', exact=True).click()
+    page.get_by_role('link', name='Ankiの成績', exact=True).click()
+    page.get_by_text('カード別の成績').click()
+    results = page.get_by_role('group', name='成績のデッキ')
+    results.locator('summary[aria-label="化学の子デッキ"]').click()
+    results.get_by_role('button', name='化学 / 無機', exact=True).click()
+    expect(page.get_by_text('化学::無機 · Reverse question', exact=False)).to_be_visible()
+    expect(page.get_by_text('化学::有機 · SYNTHETIC_CARD_101', exact=False)).to_have_count(0)
+    assert page.evaluate('innerWidth === 360 && document.documentElement.scrollWidth === innerWidth')
+
+
+def exercise(url, site, raw, deck_tree_only=False):
     accepted = []
     uncertain = [False]
     errors = []
@@ -109,6 +149,14 @@ def exercise(url, site, raw):
         frame.get_by_label('Anki Atlasの閲覧パスワード', exact=True).fill(PASSWORD)
         frame.get_by_role('button', name='Ankiに接続', exact=True).click()
         expect(frame.get_by_text('クイズ正答率（初期値・初回取り込み時のAnki） 100%', exact=False)).to_be_visible()
+        if deck_tree_only:
+            check_deck_tree(page)
+            assert not accepted and not errors, errors
+            assert page.evaluate("localStorage.getItem('review-test-app:history:v1')") == ordinary_before
+            if screenshot := os.environ.get('ANKI_QUIZ_SCREENSHOT'):
+                page.screenshot(path=screenshot, full_page=True)
+            browser.close()
+            return
         expect(frame.locator('.anki-quiz-side img')).to_have_attribute('src', re.compile(r'blob:.*'))
         frame.locator('.anki-quiz-side img').evaluate('(img) => img.decode()')
         assert not frame.locator('.anki-quiz-card').evaluate('() => Boolean(window.syntheticRan)')
@@ -217,13 +265,17 @@ if __name__ == '__main__':
         atlas_site = directory / 'anki-synchronizer'
         (directory / 'review-test-app').symlink_to(quiz_repo, target_is_directory=True)
         raw = fixture()
+        deck_tree_only = '--deck-tree' in sys.argv[2:]
+        if deck_tree_only:
+            for card, deck in zip(raw['cards'], ['化学::有機', '化学::無機', '化学', '生物::分類::応用', '生物::分類::有機'], strict=True):
+                card['deck'] = deck
         pages_site.MEDIA_CHUNK_BYTES = 100  # Exercise the lazy encrypted image loader.
         pages_site.build_site(pages_site.prepare_snapshot(raw), PASSWORD, atlas_site)
         with ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=directory)) as server:
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                exercise(f'http://127.0.0.1:{server.server_port}', atlas_site, raw)
+                exercise(f'http://127.0.0.1:{server.server_port}', atlas_site, raw, deck_tree_only)
             finally:
                 server.shutdown()
     print('Anki quiz browser integration passed')

@@ -27,6 +27,7 @@ from pages_crypto import MAX_PACKAGE_BYTES, PackageError, decrypt, encrypt, pass
 
 ROOT = Path(__file__).resolve().parent
 PACKAGE_NAME = "snapshot.enc.json"
+# Include the Anki quiz deck picker in UI-only builds as well as refresh builds.
 ASSETS = {"study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
           "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
           "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "card-media.mjs",

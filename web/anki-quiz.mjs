@@ -1,3 +1,4 @@
+import { deckTree, filterCards } from "./stats.mjs";
 import { decryptPackage, fetchPackage } from "./vault.mjs";
 import { loadReviewStatus, submitAutomaticReview } from "./review-auto.mjs";
 import {
@@ -17,6 +18,72 @@ function action(label, handler, primary = false) {
   button.type = "button";
   button.addEventListener("click", handler);
   return button;
+}
+
+function makeDeckPicker(nodes, label) {
+  const root = el("div", undefined, "anki-deck-picker");
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", label);
+  const selected = new Map();
+  const branches = new Map();
+  let change;
+
+  function choice(name, title, accessibleName = title) {
+    const button = action(title, () => change(name));
+    button.classList.add("anki-deck-choice");
+    button.setAttribute("aria-label", accessibleName);
+    selected.set(name, button);
+    return button;
+  }
+
+  function appendNodes(container, parent) {
+    for (const node of nodes.get(parent) ?? []) {
+      const title = node.name.split("::").at(-1) || "名前なし";
+      const path = node.name.replaceAll("::", " / ") || title;
+      if (!nodes.has(node.name)) {
+        container.append(choice(node.name, title, path));
+        continue;
+      }
+      const branch = el("details", undefined, parent === null ? "section-group" : "section-topic");
+      const summary = el("summary", title);
+      summary.setAttribute("aria-label", path + "の子デッキ");
+      branch.append(summary);
+      branches.set(node.name, branch);
+      const children = el("div", undefined, node.depth < 5 ? "anki-deck-children indented" : "anki-deck-children");
+      if (node.directCount) children.append(choice(node.name, title + "を選択", path + "を選択"));
+      appendNodes(children, node.name);
+      branch.append(children);
+      container.append(branch);
+    }
+  }
+
+  const heading = el("p");
+  root.append(heading, choice(null, "すべてのデッキ"));
+  appendNodes(root, null);
+  const scope = el("label", "子デッキも含める");
+  const include = el("input");
+  include.type = "checkbox";
+  include.addEventListener("change", () => change(current, include.checked));
+  scope.prepend(include);
+  root.append(scope);
+
+  let current;
+  return (name, includeSubdecks, handler) => {
+    current = name;
+    heading.textContent = label + " · " + (name === null ? "すべてのデッキ" : name.replaceAll("::", " / ") || "名前なし");
+    include.checked = includeSubdecks;
+    include.disabled = name === null || !branches.has(name);
+    change = (next, nextInclude = include.checked) => {
+      const focused = root.contains(document.activeElement) ? document.activeElement : null;
+      handler(next, nextInclude);
+      focused?.focus({ preventScroll: true });
+    };
+    for (const [id, button] of selected) {
+      button.disabled = false;
+      button.setAttribute("aria-pressed", String(id === name));
+    }
+    return root;
+  };
 }
 
 function rateText(rate) {
@@ -43,14 +110,22 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   const counts = reviewCounts(snapshot);
   const cards = new Map(snapshot.cards.map((card) => [card.id, card]));
   const seen = new Set();
-  const decks = [...new Set(snapshot.cards.map((card) => card.deck))]
-    .sort((a, b) => a.localeCompare(b, "ja"));
-  let deckIndex = 0;
+  const nodes = new Map();
+  for (const node of deckTree(snapshot.cards)) {
+    const parent = node.depth ? node.name.slice(0, node.name.lastIndexOf("::")) : null;
+    if (!nodes.has(parent)) nodes.set(parent, []);
+    nodes.get(parent).push(node);
+  }
+  const practicePicker = makeDeckPicker(nodes, "出題デッキ");
+  const reportPicker = makeDeckPicker(nodes, "成績のデッキ");
+  let practiceDeck = null;
+  let practiceSubdecks = true;
   let profile, history, selected, revealed = false, busy = false;
   let logLimit = 25;
   let reportFilter = "all";
   let reportLimit = 25;
-  let reportDeck = "";
+  let reportDeck = null;
+  let reportSubdecks = true;
   let reviewStatus;
   let preview;
   let syncMessage = "";
@@ -73,7 +148,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
     if (busy || !live()) return;
     busy = true;
     root.setAttribute("aria-busy", "true");
-    root.querySelectorAll("button, select").forEach((control) => { control.disabled = true; });
+    root.querySelectorAll("button, select, .anki-deck-picker input").forEach((control) => { control.disabled = true; });
     try {
       await operation();
     } catch (error) {
@@ -92,8 +167,9 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   }
 
   function rankedForDeck() {
-    const scope = deckIndex === 0 ? snapshot :
-      { ...snapshot, cards: snapshot.cards.filter((card) => card.deck === decks[deckIndex - 1]) };
+    const scope = practiceDeck === null ? snapshot : {
+      ...snapshot, cards: filterCards(snapshot.cards, { decks: [practiceDeck], includeSubdecks: practiceSubdecks }),
+    };
     return rankCards(scope, profile, history, Date.now());
   }
 
@@ -104,19 +180,15 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
 
   function renderPractice() {
     const title = el("h2", "練習");
-    const deckLabel = el("label", "出題デッキ");
-    const deckPicker = el("select");
-    deckPicker.append(new Option("すべてのデッキ"), ...decks.map((deck) => new Option(deck)));
-    deckPicker.selectedIndex = deckIndex;
-    deckPicker.addEventListener("change", () => {
-      deckIndex = deckPicker.selectedIndex;
+    const picker = practicePicker(practiceDeck, practiceSubdecks, (name, includeSubdecks) => {
+      if (busy || !live() || (name === practiceDeck && includeSubdecks === practiceSubdecks)) return;
+      practiceDeck = name;
+      practiceSubdecks = includeSubdecks;
       seen.clear();
       selectNext();
       render();
-      practice.querySelector("select")?.focus({ preventScroll: true });
     });
-    deckLabel.append(deckPicker);
-    practice.replaceChildren(title, deckLabel);
+    practice.replaceChildren(title, picker);
     if (!selected) {
       if (rankedForDeck().length) {
         practice.append(el("p", "この一巡の出題が終わりました。"),
@@ -205,7 +277,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   }
 
   function renderManagement() {
-    const open = [...management.querySelectorAll("details")].map((element) => element.open);
+    const open = [...management.querySelectorAll(":scope > details")].map((element) => element.open);
     const paused = snapshot.cards.filter((card) => profile.paused[card.id]);
     const unavailable = snapshot.cards.filter((card) => !hasSides(card));
     const inactive = snapshot.cards.filter((card) => card.suspended || card.queue < 0).length;
@@ -253,23 +325,20 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
       reportFilter = filter.value;
       reportLimit = 25;
       renderManagement();
-      management.querySelectorAll("select")[1]?.focus();
-    });
-    label.append(filter);
-    const deckLabel = el("label", "成績のデッキ ");
-    const deckFilter = el("select");
-    deckFilter.append(new Option("すべてのデッキ", ""), ...decks.filter(Boolean).map(deck => new Option(deck, deck)));
-    deckFilter.value = reportDeck;
-    deckFilter.addEventListener("change", () => {
-      reportDeck = deckFilter.value;
-      reportLimit = 25;
-      renderManagement();
       management.querySelector("select")?.focus();
     });
-    deckLabel.append(deckFilter);
-    results.append(deckLabel, label);
-    const matches = snapshot.cards.filter((card) => {
-      if (reportDeck && card.deck !== reportDeck) return false;
+    label.append(filter);
+    const picker = reportPicker(reportDeck, reportSubdecks, (name, includeSubdecks) => {
+      if (busy || !live() || (name === reportDeck && includeSubdecks === reportSubdecks)) return;
+      reportDeck = name;
+      reportSubdecks = includeSubdecks;
+      reportLimit = 25;
+      renderManagement();
+    });
+    results.append(picker, label);
+    const deckCards = reportDeck === null ? snapshot.cards :
+      filterCards(snapshot.cards, { decks: [reportDeck], includeSubdecks: reportSubdecks });
+    const matches = deckCards.filter((card) => {
       const last = history.byCard.get(card.id)?.[0];
       return reportFilter === "all" || (reportFilter === "wrong" && last?.correct === false) ||
         (reportFilter === "new" && !last) || (reportFilter === "paused" && profile.paused[card.id]);
