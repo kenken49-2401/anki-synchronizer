@@ -208,6 +208,17 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
 #goals[data-exam-format=common] .goals-form-actions button{background:#548fb8}
 @media(max-width:1000px){#goals .goals-subject-grid{grid-template-columns:1fr}}
 @media(max-width:600px){#goalsForm{padding:16px}#goals .goals-subject-card{padding:12px}#goals .goals-total{padding:12px}#goals .goals-level-inputs{gap:7px}#goals .goal-level input{font-size:17px;padding:9px 6px}#goals .goals-total input{font-size:20px}}
+.exam-review { margin-top:12px; border-top:1px solid var(--line); }
+.exam-review summary { cursor:pointer; padding:11px 0; font-weight:650; }
+.exam-review-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center; padding:5px 0; }
+.exam-review-entry p { grid-column:1/-1; margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.exam-review-entry button { min-height:32px; padding:4px 10px; }
+#examReviewDialog { width:min(470px,calc(100% - 32px)); padding:20px; border:1px solid var(--line); border-radius:14px; }
+#examReviewDialog::backdrop { background:#09110b99; }
+#examReviewDialog h3 { margin:0 0 8px; }
+#examReviewForm { display:grid; gap:10px; }
+#examReviewDialog p { margin:0; overflow-wrap:anywhere; }
+#examReviewText { width:100%; min-height:110px; padding:9px; resize:vertical; font:inherit; font-size:16px; color:inherit; background:transparent; border:1px solid var(--line); border-radius:8px; }
 #paperResultDialog { width:min(360px,calc(100% - 32px)); box-sizing:border-box; padding:20px; border:1px solid var(--line); border-radius:14px; }
 #paperResultDialog::backdrop { background:#09110b99; }
 #paperResultForm { display:grid; gap:12px; }
@@ -473,6 +484,17 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
   <button type="button" class="secondary" id="paperZoomIn" aria-label="表を拡大">＋</button>
 </div><div class="table-wrap" id="paperTableViewport"><table id="paperTable"><caption>年度別・大問別の進捗</caption></table></div><p class="muted">鉛筆ボタンから点数・時間・タグを編集できます。GitHubに接続中は自動で同期されます。</p></section>
 <section id="tasks" hidden><h2>期日付きタスク</h2><p class="muted">期日までに達成したいことを登録します。未完了のタスクは期日順に確認できます。</p><p id="taskEditStatus" class="muted" role="status"></p><form id="taskForm"><label>期日<input name="date" type="date" required></label><label>内容<input name="title" type="text" maxlength="160" required placeholder="数学の過去問を解く"></label><label>優先度<select name="priority"><option value="high">高</option><option value="medium" selected>中</option><option value="low">低</option></select></label><label>目標の決め方<select name="quantityMode"><option value="none">数量目標なし</option><option value="daily">1日ごとの目標</option><option value="total">全体の目標から割り当て</option><option value="pace">1日の量と全体量から期日を計算</option></select></label><label id="quantityStartLabel" hidden>開始日<input name="start" type="date"></label><label id="quantityDailyLabel" hidden>1日ごとの目標<input name="daily" type="number" min="1" max="1000000" step="1" placeholder="例：5"></label><label id="quantityTotalLabel" hidden>全体の目標<input name="total" type="number" min="1" max="1000000" step="1" placeholder="例：50"></label><label id="quantityUnitLabel" hidden>単位<input name="unit" type="text" maxlength="20" placeholder="例：問"></label><p id="quantityPlanHint" class="muted" style="flex-basis:100%" hidden></p><label>期日当日の通知時刻（任意）<input name="time" type="time"></label><button id="taskSubmit">追加する</button><button id="taskCancel" type="button" class="secondary" hidden>編集をキャンセル</button></form><p><button id="notify" class="secondary" type="button">通知を許可する</button> <small>時刻を指定すると、期日当日にこの画面を開いている間に通知します。</small></p><div id="taskList"></div></section>
+<dialog id="examReviewDialog" aria-labelledby="examReviewTitle">
+  <h3 id="examReviewTitle">振り返りメモ</h3>
+  <form id="examReviewForm">
+    <p id="examReviewTarget" class="muted"></p>
+    <label for="examReviewText">メモ</label>
+    <textarea id="examReviewText" maxlength="2000" rows="5" placeholder="気づいたこと、次に直したいこと"></textarea>
+    <p class="muted">空欄で保存するとメモを消せます。</p>
+    <p id="examReviewStatus" role="alert" hidden></p>
+    <div class="paper-result-actions"><button type="submit">保存</button><button type="button" class="secondary" id="examReviewCancel">キャンセル</button></div>
+  </form>
+</dialog>
 <dialog id="paperResultDialog" aria-labelledby="paperResultTitle">
   <h3 id="paperResultTitle">問題の記録を編集</h3>
   <p id="paperResultQuestion" class="muted"></p>
@@ -1001,12 +1023,93 @@ function todaiScoreOutOf110(values,expectedMax){
   const score=completeSum(values.map(value=>value.score));
   return score===null?null:Number((score*110/expectedMax).toFixed(4));
 }
-function renderExamResults(records){const root=$('#examResults');root.replaceChildren();const reference=activeExamFormat==='common'&&records.length?commonTodaiBenchmarks[commonPastPaperYear(records[0])]:null;const category=Number($('#commonBenchmarkCategory').value);$('#commonBenchmarkCategoryField').hidden=!reference;if(!records.length){root.append(el('p',(activeExamFormat==='common'?'登録済みの試験はありません。':'全教科の得点、または全教科の自己採点がそろった試験はありません。'),'muted'));return}const removeExam=el('button','この試験の結果をすべて削除','danger');removeExam.type='button';removeExam.onclick=()=>{const ids=new Set(records.map(x=>x.id));const label=records[0].name+'（'+(records[0].date||'日付未設定')+'）';if(!confirm(label+'の結果 '+ids.size+'件をすべて削除しますか？'))return;data.scores=data.scores.filter(x=>!ids.has(x.id));save()};root.append(removeExam);
+// Store notes on the original score record so existing backup and private sync apply.
+const examReviewLimit=2000;
+const examReviewDialog=$('#examReviewDialog');
+let examReviewEdit=null;
+const examReviewKey=(recordId,subject)=>JSON.stringify([recordId,subject]);
+const examReviewIdentity=record=>JSON.stringify([record.date,record.kind,record.name,record.subject,examFormatOf(record)]);
+function examReviewValue(record,key){
+  const notes=record.reviewNotes;
+  return notes&&Object.hasOwn(notes,key)&&typeof notes[key]==='string'?notes[key]:'';
+}
+function examReviewQuestionName(name,subject){
+  const value=String(name??'').normalize('NFKC').trim();
+  if(subject==='英語')return /^(?:大問)?([124])(?:A(?:[・･/+]?(?:[124])?B)?|B)?$/.exec(value)?.[1]??value;
+  if(subject==='化学')return /^(化学[123])(?:I{1,2})?$/.exec(value)?.[1]??value;
+  return /^大問([0-9]+)$/.exec(value)?.[1]??value;
+}
+function examReviewEntries(group){
+  const entries=[{key:'subject:'+group.title,label:'教科全体'}],seen=new Set();
+  for(const q of group.questions){
+    const name=examReviewQuestionName(q.name,group.title);
+    if(!name||seen.has(name))continue;
+    seen.add(name);
+    entries.push({key:'question:'+group.title+':'+name,label:/^\d+$/.test(name)?'大問'+name:name});
+  }
+  return entries;
+}
+function makeExamReviewPanel(group,opened){
+  const {record,title}=group,panel=el('details','','exam-review'),entries=examReviewEntries(group);
+  panel.dataset.examReview=examReviewKey(record.id,title);
+  panel.open=opened.has(panel.dataset.examReview);
+  const count=entries.filter(({key})=>examReviewValue(record,key)).length;
+  panel.append(el('summary','振り返りメモ'+(count?'（'+count+'件）':'')));
+  for(const {key,label} of entries){
+    const note=examReviewValue(record,key),row=el('div','','exam-review-entry');
+    const button=el('button',note?'編集':'書く','secondary');
+    button.type='button';
+    button.setAttribute('aria-label',title+' '+label+'のメモを'+(note?'編集':'書く'));
+    button.dataset.examReviewEntry=key;
+    button.onclick=()=>{
+      examReviewEdit={recordId:record.id,identity:examReviewIdentity(record),subject:title,key,before:note};
+      $('#examReviewTarget').textContent=[record.name,record.date,title,label].filter(Boolean).join(' / ');
+      $('#examReviewText').value=note;
+      $('#examReviewStatus').hidden=true;
+      examReviewDialog.showModal();
+      $('#examReviewText').focus();
+    };
+    row.append(el('strong',label),button);
+    if(note)row.append(el('p',note));
+    panel.append(row);
+  }
+  return panel;
+}
+$('#examReviewCancel').onclick=()=>examReviewDialog.close();
+examReviewDialog.onclose=()=>{
+  const edit=examReviewEdit;
+  examReviewEdit=null;
+  if(!edit)return;
+  const panel=[...document.querySelectorAll('.exam-review')].find(x=>x.dataset.examReview===examReviewKey(edit.recordId,edit.subject));
+  [...(panel?.querySelectorAll('button')||[])].find(x=>x.dataset.examReviewEntry===edit.key)?.focus({preventScroll:true});
+};
+$('#examReviewForm').onsubmit=e=>{
+  e.preventDefault();
+  const edit=examReviewEdit;
+  if(!edit)return;
+  const status=$('#examReviewStatus'),warn=message=>{status.textContent=message;status.hidden=false};
+  const record=data.scores.find(x=>x.id===edit.recordId);
+  if(!record||examReviewIdentity(record)!==edit.identity||examReviewValue(record,edit.key)!==edit.before||
+    !examGroups([record]).some(g=>g.title===edit.subject&&examReviewEntries(g).some(x=>x.key===edit.key))){
+    warn('この記録が別の画面で変更されました。入力内容を控えてから開き直してください。');
+    return;
+  }
+  const note=$('#examReviewText').value.trim();
+  if(note.length>examReviewLimit){warn('メモは2,000文字以内で入力してください。');return}
+  if(note===edit.before){examReviewDialog.close();return}
+  const notes={...record.reviewNotes};
+  if(note)notes[edit.key]=note;
+  else delete notes[edit.key];
+  record.reviewNotes=notes;
+  if(save())examReviewDialog.close();
+  else warn('保存できませんでした。入力内容は残しています。');
+};
+function renderExamResults(records){const root=$('#examResults'),opened=new Set([...root.querySelectorAll('.exam-review[open]')].map(x=>x.dataset.examReview));root.replaceChildren();const reference=activeExamFormat==='common'&&records.length?commonTodaiBenchmarks[commonPastPaperYear(records[0])]:null;const category=Number($('#commonBenchmarkCategory').value);$('#commonBenchmarkCategoryField').hidden=!reference;if(!records.length){root.append(el('p',(activeExamFormat==='common'?'登録済みの試験はありません。':'全教科の得点、または全教科の自己採点がそろった試験はありません。'),'muted'));return}const removeExam=el('button','この試験の結果をすべて削除','danger');removeExam.type='button';removeExam.onclick=()=>{const ids=new Set(records.map(x=>x.id));const label=records[0].name+'（'+(records[0].date||'日付未設定')+'）';if(!confirm(label+'の結果 '+ids.size+'件をすべて削除しますか？'))return;data.scores=data.scores.filter(x=>!ids.has(x.id));save()};root.append(removeExam);
 const showSelfScore=activeExamFormat==='secondary'&&records.some(record=>selfScoreValue(record)!==null||
   record.questions?.some(q=>Number.isFinite(q.selfscore)||q.subparts?.some(sub=>Number.isFinite(sub.selfscore))));
 const groups=examGroups(records),grid=el('div','','exam-grid');for(const group of groups){const box=el('article','','exam-card'),heading=el('h4',group.title);applySubjectAppearance(box,group.title);const headingRow=el('div','','exam-card-heading');const edit=el('button','✎','secondary paper-result-edit');edit.type='button';edit.title=group.title+'の結果を編集';edit.setAttribute('aria-label',edit.title);edit.onclick=()=>beginScoreEdit(group.record.id);headingRow.append(heading,edit);box.append(headingRow);const qs=group.questions,t=group.totals,rows=examQuestionRows(qs,group.title,reference,category);
 rows.push(examResultRow('計',{...t,minutes:completeSum(qs.map(q=>q.minutes)),benchmark:commonBenchmarkPoints(reference,category,group.title,t.max)},group.title,{total:true}));
-box.append(makeExamTable(['大問',...examResultColumns],rows,true,Boolean(reference),showSelfScore));if(!qs.length)box.append(el('p','大問別の記録はありません。','muted'));if(t.partial)box.append(el('p','※ 元の記録にある合計です。大問の一部は未入力です。','muted'));grid.append(box)}root.append(grid);
+box.append(makeExamTable(['大問',...examResultColumns],rows,true,Boolean(reference),showSelfScore));if(!qs.length)box.append(el('p','大問別の記録はありません。','muted'));if(group.record.kind==='模試')box.append(makeExamReviewPanel(group,opened));if(t.partial)box.append(el('p','※ 元の記録にある合計です。大問の一部は未入力です。','muted'));grid.append(box)}root.append(grid);
 const key=el('p','','exam-goal-legend');key.append(document.createTextNode('目標達成：'));for(const [level,label] of [['below','死守未達'],['floor','死守'],['target','目標'],['ideal','理想']]){const tag=el('span',label,'exam-goal-key goal-'+level);key.append(tag)}key.append(document.createTextNode(' 大問の得点は、教科の目標を大問の配点に換算して判定します。'));root.append(key);const summary=el('article','','exam-card exam-summary');summary.append(el('h4','科目別の集計'));const headers=['科目',...examResultColumns];
 const rows=[...records].sort((a,b)=>formatSubjects().indexOf(a.subject)-formatSubjects().indexOf(b.subject))
   .map(x=>examResultRow(x.subject,{...examRecordTotals(x),benchmark:commonBenchmarkPoints(reference,category,x.subject,x.max)},x.subject));

@@ -1,0 +1,128 @@
+"""Exercise the mock exam note UI at desktop and mobile widths."""
+import json
+from pathlib import Path
+import shutil
+
+from playwright.sync_api import sync_playwright
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+KEY = "study-atlas-prototype-v1"
+
+
+def question(name, score, maximum=20):
+    return {"name": name, "score": score, "max": maximum, "tags": []}
+
+
+def record(prefix, subject, questions, date="2026-11-15", kind="模試", name="実戦テスト"):
+    return {
+        "id": f"{prefix}-{subject}", "name": name, "kind": kind, "date": date,
+        "subject": subject, "score": sum(q["score"] for q in questions),
+        "max": sum(q["max"] for q in questions), "scoreComplete": True,
+        "questions": questions,
+    }
+
+
+def exam(prefix, date):
+    return [
+        record(prefix, "数学", [question("1", 10), question("2", 14)], date),
+        record(prefix, "国語", [question("現代文", 10)], date),
+        record(prefix, "英語", [question("1A", 3, 8), question("1B", 6, 12)], date),
+        record(prefix, "理科", [
+            question("物理1", 10), question("化学1Ⅰ", 4, 10), question("化学1Ⅱ", 5, 10),
+        ], date),
+    ]
+
+
+fixture = {
+    "studies": [], "tasks": [], "scienceTagVersion": 2,
+    "scores": [
+        *exam("current", "2026-11-15"), *exam("older", "2026-08-09"),
+        {**record("common", "英語R", [question("第1問", 3)], name="共テ模試"),
+         "examFormat": "common"},
+    ],
+}
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=shutil.which("chromium"), args=["--no-sandbox"])
+    for width, theme in [(1280, "light"), (390, "dark")]:
+        context = browser.new_context(viewport={"width": width, "height": 825}, has_touch=width < 500)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def serve(route):
+            file = WEB / route.request.url.split("?", 1)[0].rsplit("/", 1)[-1]
+            route.fulfill(path=file) if file.is_file() else route.abort()
+
+        page.route("http://atlas.test/**", serve)
+        page.add_init_script(f"""
+            if(!localStorage.getItem('{KEY}')) localStorage.setItem('{KEY}', {json.dumps(json.dumps(fixture))});
+            localStorage.setItem('atlas.theme.v1', '{theme}');
+        """)
+        page.goto("http://atlas.test/study-atlas.html#scores")
+        page.set_default_timeout(4000)
+        page.get_by_role("tab", name="模試・過去問ごとの結果").click()
+        picker = page.locator("#examSelect")
+        picker.select_option(label="2026-11-15 模試 実戦テスト")
+        dialog = page.locator("#examReviewDialog")
+        textarea = dialog.get_by_label("メモ", exact=True)
+
+        def add_or_edit(label, note):
+            page.get_by_role("button", name=label, exact=True).click()
+            textarea.fill(note)
+            dialog.get_by_role("button", name="保存", exact=True).click()
+            assert not dialog.is_visible()
+
+        def panel(subject):
+            card = page.locator(".exam-card").filter(
+                has=page.get_by_role("heading", name=subject, exact=True)
+            ).first
+            details = card.locator(".exam-review")
+            if details.get_attribute("open") is None:
+                details.locator("summary").click()
+            return details
+
+        panel("数学")
+        add_or_edit("数学 教科全体のメモを書く", "計算の見直しに時間を残す")
+        literal = "条件の読み落とし\n<b>次は図を描く</b>"
+        add_or_edit("数学 大問2のメモを書く", literal)
+        math = panel("数学")
+        assert math.locator("summary").inner_text() == "振り返りメモ（2件）"
+        assert literal in math.inner_text()
+        assert math.locator("b").count() == 0
+        assert page.get_by_role("button", name="数学 大問2のメモを編集", exact=True).evaluate(
+            "el=>document.activeElement===el"
+        )
+        for subject, problem in [("物理", "物理1"), ("化学", "化学1"), ("英語", "大問1")]:
+            details = panel(subject)
+            assert details.get_by_role("button", name=f"{subject} {problem}のメモを書く").count() == 1
+            add_or_edit(f"{subject} {problem}のメモを書く", f"{subject}の見直し")
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        picker.select_option(label="2026-08-09 模試 実戦テスト")
+        assert "条件の読み落とし" not in panel("数学").inner_text()
+        picker.select_option(label="2026-11-15 模試 実戦テスト")
+        page.reload()
+        page.get_by_role("tab", name="模試・過去問ごとの結果").click()
+        picker.select_option(label="2026-11-15 模試 実戦テスト")
+        panel("数学")
+        page.get_by_role("button", name="数学 大問2のメモを編集", exact=True).click()
+        assert textarea.input_value() == literal
+        textarea.fill("取り消す")
+        dialog.get_by_role("button", name="キャンセル").click()
+        assert "取り消す" not in panel("数学").inner_text()
+        add_or_edit("数学 大問2のメモを編集", "")
+        assert "計算の見直し" in panel("数学").inner_text()
+        assert "条件の読み落とし" not in panel("数学").inner_text()
+        stored = page.evaluate(f"JSON.parse(localStorage.getItem('{KEY}')).scores")
+        math_record = next(x for x in stored if x["id"] == "current-数学")
+        assert math_record["reviewNotes"] == {"subject:数学": "計算の見直しに時間を残す"}
+        assert math_record["score"] == 24 and math_record["questions"][1]["score"] == 14
+        page.get_by_role("button", name="共通テスト", exact=True).click()
+        page.get_by_role("tab", name="模試・過去問ごとの結果").click()
+        panel("英語R")
+        add_or_edit("英語R 第1問のメモを書く", "共テの振り返り")
+        assert "共テの振り返り" in panel("英語R").inner_text()
+        assert not errors, errors
+        context.close()
+    browser.close()
+print("Mock exam notes: desktop and mobile, saved, isolated, reopened and cleared")
