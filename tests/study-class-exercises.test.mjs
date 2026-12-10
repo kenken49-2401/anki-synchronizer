@@ -30,7 +30,8 @@ const chemistryDraft={...chemistry,scoreComplete:false,score:null,selfscore:null
 assert.equal(examResultsForView([chemistryDraft],false).length,0);
 const mockSubjects=['英語','数学','国語','理科'].map(subject=>({...math,kind:'模試',subject}));
 assert.equal(examResultsForView([...mockSubjects,chemistry],false).length,2);
-assert.equal(examResultsForView(mockSubjects.slice(0,3),false).length,0);
+assert.equal(examResultsForView(mockSubjects.slice(0,3),false)[0].partial,true);
+assert.equal(totalExamPoints(mockSubjects.slice(0,3)).length,0);
 kind='模試';assert.equal(inputPresets().数学.length,6);
 activeExamFormat='common';assert.equal(inputPresets().数学2BC[0][1],100);
 assert.equal(examResultsForView([{...chemistry,format:'common'}],false).length,0);

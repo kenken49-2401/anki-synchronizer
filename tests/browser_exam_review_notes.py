@@ -16,7 +16,7 @@ def question(name, score, maximum=20):
 def record(prefix, subject, questions, date="2026-11-15", kind="模試", name="実戦テスト"):
     return {
         "id": f"{prefix}-{subject}", "name": name, "kind": kind, "date": date,
-        "subject": subject, "score": sum(q["score"] for q in questions),
+        "subject": subject, "score": sum(q["score"] or 0 for q in questions),
         "max": sum(q["max"] for q in questions), "scoreComplete": True,
         "questions": questions,
     }
@@ -37,6 +37,8 @@ fixture = {
     "studies": [], "tasks": [], "scienceTagVersion": 2,
     "scores": [
         *exam("current", "2026-11-15"), *exam("older", "2026-08-09"),
+        {**record("partial", "数学", [question("1", None)], name="未返却テスト"),
+         "score": 0, "scoreComplete": False},
         {**record("common", "英語R", [question("第1問", 3)], name="共テ模試"),
          "examFormat": "common"},
     ],
@@ -98,6 +100,10 @@ with sync_playwright() as pw:
             assert details.get_by_role("button", name=f"{subject} {problem}のメモを書く").count() == 1
             add_or_edit(f"{subject} {problem}のメモを書く", f"{subject}の見直し")
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        picker.select_option(label="2026-11-15 模試 未返却テスト（一部未入力）")
+        panel("数学")
+        add_or_edit("数学 大問1のメモを書く", "返却前に振り返る")
+        assert "返却前に振り返る" in panel("数学").inner_text()
         picker.select_option(label="2026-08-09 模試 実戦テスト")
         assert "条件の読み落とし" not in panel("数学").inner_text()
         picker.select_option(label="2026-11-15 模試 実戦テスト")
