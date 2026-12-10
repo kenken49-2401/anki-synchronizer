@@ -35,6 +35,7 @@ def exam(prefix, date):
 
 fixture = {
     "studies": [], "tasks": [], "scienceTagVersion": 2,
+    "scoreGoals": {"数学": {"floor": 60, "target": 80, "ideal": 90}},
     "scores": [
         *exam("current", "2026-11-15"), *exam("older", "2026-08-09"),
         {**record("partial", "数学", [question("1", None)], name="未返却テスト"),
@@ -87,6 +88,14 @@ with sync_playwright() as pw:
             return details
 
         panel("数学")
+        assert page.locator("#examResults th.exam-threshold").count() == 0
+        math_card = page.locator(".exam-card").filter(
+            has=page.get_by_role("heading", name="数学", exact=True)
+        ).first
+        first = math_card.locator("td.question-goal.goal-floor").first
+        assert first.inner_text() == "10"
+        expected = "rgb(255, 240, 199)" if theme == "light" else "rgb(67, 55, 29)"
+        assert first.evaluate("el=>getComputedStyle(el).backgroundColor") == expected
         add_or_edit("数学 教科全体のメモを書く", "計算の見直しに時間を残す")
         literal = "条件の読み落とし\n<b>次は図を描く</b>"
         add_or_edit("数学 大問2のメモを書く", literal)
@@ -128,6 +137,10 @@ with sync_playwright() as pw:
         page.get_by_role("button", name="共通テスト", exact=True).click()
         page.get_by_role("tab", name="模試・過去問ごとの結果").click()
         panel("英語R")
+        common_card = page.locator(".exam-card").filter(
+            has=page.get_by_role("heading", name="英語R", exact=True)
+        ).first
+        assert common_card.locator("th.exam-threshold").all_text_contents() == ["死守", "目標", "理想"]
         add_or_edit("英語R 第1問のメモを書く", "共テの振り返り")
         assert "共テの振り返り" in panel("英語R").inner_text()
         panel("数学1A")
