@@ -1,11 +1,12 @@
 """Exercise the mock exam note UI at desktop and mobile widths."""
 import json
 from pathlib import Path
+import os
 import shutil
 
 from playwright.sync_api import sync_playwright
 
-WEB = Path(__file__).resolve().parents[1] / "web"
+WEB = Path(os.getenv("ATLAS_TEST_WEB", str(Path(__file__).resolve().parents[1] / "web")))
 KEY = "study-atlas-prototype-v1"
 
 
@@ -24,7 +25,8 @@ def record(prefix, subject, questions, date="2026-11-15", kind="模試", name="�
 
 def exam(prefix, date):
     return [
-        record(prefix, "数学", [question("1", 10), question("2", 14)], date),
+        {**record(prefix, "数学", [{**question("1", 10), "feeling": 0},
+                                   {**question("2", 14), "feeling": 15}], date), "feeling": 15},
         record(prefix, "国語", [question("現代文", 10)], date),
         record(prefix, "英語", [question("1A", 3, 8), question("1B", 6, 12)], date),
         record(prefix, "理科", [
@@ -92,6 +94,15 @@ with sync_playwright() as pw:
         math_card = page.locator(".exam-card").filter(
             has=page.get_by_role("heading", name="数学", exact=True)
         ).first
+        headers = math_card.locator("thead th").all_text_contents()
+        feeling_column = headers.index("感触")
+        assert [row.locator("td").nth(feeling_column - 1).inner_text()
+                for row in math_card.locator("tbody tr").all()] == ["0", "15", "15"]
+        summary = page.locator("#examResults .exam-summary")
+        summary_feeling = summary.locator("thead th").all_text_contents().index("感触")
+        math_total = summary.locator("tbody tr").filter(has=page.get_by_role("rowheader", name="数学", exact=True))
+        assert math_total.locator("td").nth(summary_feeling - 1).inner_text() == "15"
+        assert "感触" not in math_card.locator("tbody th").first.inner_text()
         first = math_card.locator("td.question-goal.goal-floor").first
         assert first.inner_text() == "10"
         expected = "rgb(255, 240, 199)" if theme == "light" else "rgb(67, 55, 29)"
@@ -140,6 +151,7 @@ with sync_playwright() as pw:
         common_card = page.locator(".exam-card").filter(
             has=page.get_by_role("heading", name="英語R", exact=True)
         ).first
+        assert "感触" not in common_card.locator("thead th").all_text_contents()
         assert common_card.locator("th.exam-threshold").all_text_contents() == ["死守", "目標", "理想"]
         add_or_edit("英語R 第1問のメモを書く", "共テの振り返り")
         assert "共テの振り返り" in panel("英語R").inner_text()

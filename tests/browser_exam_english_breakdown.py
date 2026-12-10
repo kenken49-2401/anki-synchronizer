@@ -23,7 +23,7 @@ fixture = {
             q("1A・1B", 7, subparts=[dict(name="1A", score=3), dict(name="1B", score=4)]),
             q("2", 9, subparts=[dict(name="2A", score=4), dict(name="2B", score=5)]),
             q("3", 10), q("4A・4B", 11, subparts=[dict(name="4A", score=5), dict(name="4B", score=6)]), q("5", 14),
-            q("1A", None, 8, selfscore=2), q("1B", None, 12, selfscore=3),
+            q("1A", None, 8, selfscore=2, feeling=4), q("1B", None, 12, selfscore=3),
             q("2A", None, 10), q("2B", None, 10),
         ],
     }],
@@ -47,7 +47,11 @@ with sync_playwright() as pw:
         page.add_init_script(f"if(!localStorage.getItem('{KEY}')) localStorage.setItem('{KEY}', {json.dumps(json.dumps(fixture))});")
         page.goto("http://atlas.test/study-atlas.html#scores")
         page.get_by_role("tab", name="模試・過去問ごとの結果").click()
-        labels = page.locator("#examResults article.exam-card").first.locator("tbody th").all_text_contents()
+        card = page.locator("#examResults article.exam-card").first
+        labels = card.locator("tbody th").all_text_contents()
+        feeling_column = card.locator("thead th").all_text_contents().index("感触")
+        feeling = lambda row: card.locator("tbody tr").nth(row).locator("td").nth(feeling_column - 1).inner_text()
+        assert feeling(1) == "4" and feeling(2) == "—"
         assert [x.strip() for x in labels] == [*order, "計"], labels
         page.get_by_role("button", name="英語の結果を編集").click()
         rows = page.locator("#questionInputs tbody tr[data-name]")
