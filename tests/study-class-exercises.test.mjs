@@ -4,7 +4,7 @@ const source=readFileSync(new URL('../web/study-atlas.html',import.meta.url),'ut
 const line=key=>{const i=source.indexOf(key);assert(i>=0,key);return source.slice(i,source.indexOf('\n',i))};
 const block=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 const helpers=block('const goalMax=','const goalLabels=').replace(/function setExamFormat[\s\S]*/,'');
-const code=helpers+'\n'+['const presets=','function sumDecimal(','function completeSum(','function selfScoreValue(','const complete=','function chemistryDefinitions(','const resultSubjects=','const resultTotal=','function totalExamPoints('].map(line).join('\n')+'\n'+block('function examResultsForView(','function deleteButton(')+'\n'+block('function submitScore(','function timeSymbols(');
+const code=helpers+'\n'+['const presets=','function sumDecimal(','function completeSum(','function selfScoreValue(','const complete=','function chemistryDefinitions(','const resultSubjects=','const resultTotal=','const useEnglishBreakdown=','function totalExamPoints('].map(line).join('\n')+'\n'+block('function examResultsForView(','function deleteButton(')+'\n'+block('function submitScore(','function timeSymbols(');
 new Function('assert',`let kind='授業内演習',subject='数学',data={scores:[]},scoreEditId=null,form={get:key=>({kind,subject,date:'2026-11-12',name:'授業内演習'}[key])},rows=[],calls=0;
 const chemModes=[1,2,3].map(n=>({dataset:{chemMode:String(n)},value:'whole'}));
 const $=id=>id==='#classView'?{value:'class'}:id==='#scoreForm'?{elements:{kind:{get value(){return kind}}}}:id==='#examSubject'?{get value(){return subject}}:id==='#chemistryModes'?{querySelectorAll:()=>chemModes}:{};
