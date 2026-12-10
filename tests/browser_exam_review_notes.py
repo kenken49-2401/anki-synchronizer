@@ -41,6 +41,8 @@ fixture = {
          "score": 0, "scoreComplete": False},
         {**record("common", "英語R", [question("第1問", 3)], name="共テ模試"),
          "examFormat": "common"},
+        {**record("common", "数学1A2B", [question("第1問", 10)], name="共テ模試"),
+         "examFormat": "common"},
     ],
 }
 
@@ -128,6 +130,9 @@ with sync_playwright() as pw:
         panel("英語R")
         add_or_edit("英語R 第1問のメモを書く", "共テの振り返り")
         assert "共テの振り返り" in panel("英語R").inner_text()
+        panel("数学1A")
+        add_or_edit("数学1A 教科全体のメモを書く", "旧表記の記録")
+        assert "旧表記の記録" in panel("数学1A").inner_text()
         assert not errors, errors
         context.close()
     browser.close()

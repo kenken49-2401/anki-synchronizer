@@ -1089,8 +1089,8 @@ $('#examReviewForm').onsubmit=e=>{
   if(!edit)return;
   const status=$('#examReviewStatus'),warn=message=>{status.textContent=message;status.hidden=false};
   const record=data.scores.find(x=>x.id===edit.recordId);
-  if(!record||examReviewIdentity(record)!==edit.identity||examReviewValue(record,edit.key)!==edit.before||
-    !examGroups([record]).some(g=>g.title===edit.subject&&examReviewEntries(g).some(x=>x.key===edit.key))){
+  if(!record||examReviewIdentity(commonRecordView(record))!==edit.identity||examReviewValue(record,edit.key)!==edit.before||
+    !examGroups([commonRecordView(record)]).some(g=>g.title===edit.subject&&examReviewEntries(g).some(x=>x.key===edit.key))){
     warn('この記録が別の画面で変更されました。入力内容を控えてから開き直してください。');
     return;
   }
