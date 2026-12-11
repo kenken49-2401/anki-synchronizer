@@ -1,6 +1,7 @@
 """Task disclosure regression with synthetic records. Run with Python + Playwright."""
 import functools
 import http.server
+import os
 import shutil
 import threading
 from pathlib import Path
@@ -32,7 +33,7 @@ READABILITY = """e => {
 
 try:
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=shutil.which('chromium'), args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.getenv('ATLAS_CHROMIUM') or shutil.which('chromium'), args=['--no-sandbox'])
         for touch in [True, False]:
             context = browser.new_context(viewport={'width': 390 if touch else 1440, 'height': 1000},
                                           is_mobile=touch, has_touch=touch)
@@ -49,7 +50,8 @@ try:
             before = page.evaluate("localStorage.getItem('study-atlas-prototype-v1')")
             for theme in ['dark', 'light']:
                 page.evaluate('(theme)=>document.documentElement.dataset.theme=theme', theme)
-                for index in range(6):
+                for mode, index in [('scheduled',0),('scheduled',1),('scheduled',2),('completed',0),('completed',1),('completed',2)]:
+                    page.locator(f'[data-task-view={mode}]').click()
                     toggle = page.locator('.task-expand').nth(index)
                     for expanded in ['true', 'false', 'true', 'false']:
                         if touch:

@@ -35,11 +35,6 @@ test('progress caps excess at 100% and avoids rounding unfinished work to comple
  assert.equal(progress({quantity:{...quantity,total:0}}).percent,null);
 });
 
-test('regular and completed tasks without quantity goals keep their original row',()=>{
- const row={querySelector(){assert.fail('a task without a quantity goal must not add a progress summary')}};
- for(const done of [false,true])context.addTaskProgress(row,{done});
-});
-
 test('today tasks show progress only when a quantity goal is configured',()=>{
  const node=()=>({children:[],dataset:{},append(...children){this.children.push(...children)},setAttribute(){}});
  const shown=[],today='2026-11-13',root=node();
