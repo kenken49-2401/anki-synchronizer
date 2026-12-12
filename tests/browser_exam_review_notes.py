@@ -28,7 +28,10 @@ def exam(prefix, date):
         {**record(prefix, "数学", [{**question("1", 10), "feeling": 0},
                                    {**question("2", 14), "feeling": 15}], date), "feeling": 15},
         record(prefix, "国語", [question("現代文", 10)], date),
-        record(prefix, "英語", [question("1A", 3, 8), question("1B", 6, 12)], date),
+        record(prefix, "英語", [{
+            **question("1A・1B", 9),
+            "subparts": [question("1A", 3, 8), question("1B", 6, 12)],
+        }], date),
         record(prefix, "理科", [
             question("物理1", 10), question("化学1Ⅰ", 4, 10), question("化学1Ⅱ", 5, 10),
         ], date),
@@ -132,6 +135,45 @@ with sync_playwright() as pw:
         page.reload()
         page.get_by_role("tab", name="模試・過去問ごとの結果").click()
         picker.select_option(label="2026-11-15 模試 実戦テスト")
+        details = math_card.locator(".exam-review")
+        assert details.get_attribute("open") is None
+        second_row = math_card.locator("tbody tr").nth(1)
+        shortcut = second_row.get_by_role("button", name="数学 大問2のメモを開く", exact=True)
+        assert second_row.locator("td").first.inner_text() == "14"
+        assert math_card.locator("tbody tr").first.locator(".exam-review-shortcut").count() == 0
+        subject_shortcut = math_card.locator("tbody tr").last.get_by_role(
+            "button", name="数学 教科全体のメモを開く", exact=True
+        )
+        subject_shortcut.click()
+        assert textarea.input_value() == "計算の見直しに時間を残す"
+        page.keyboard.press("Escape")
+        assert subject_shortcut.evaluate("el=>document.activeElement===el")
+        shortcut.scroll_into_view_if_needed()
+        before_scroll = page.evaluate("window.scrollY")
+        if width == 390:
+            shortcut.tap()
+        else:
+            shortcut.click()
+        assert textarea.input_value() == literal
+        textarea.fill("取り消す")
+        dialog.get_by_role("button", name="キャンセル").click()
+        assert shortcut.evaluate("el=>document.activeElement===el")
+        assert page.evaluate("window.scrollY") == before_scroll
+        assert details.get_attribute("open") is None
+
+        english_card = page.locator(".exam-card").filter(
+            has=page.get_by_role("heading", name="英語", exact=True)
+        ).first
+        english_rows = english_card.locator("tbody tr")
+        assert [row.locator("th").inner_text().strip().splitlines()[0]
+                for row in english_rows.all()] == ["1A・1B", "1A", "1B", "計"]
+        assert english_rows.first.get_by_role("button", name="英語 大問1のメモを開く").count() == 1
+        assert english_rows.nth(1).locator(".exam-review-shortcut").count() == 0
+        assert english_rows.nth(2).locator(".exam-review-shortcut").count() == 0
+
+        add_or_edit("数学 大問2のメモを開く", "得点表から編集")
+        assert shortcut.evaluate("el=>document.activeElement===el")
+        add_or_edit("数学 大問2のメモを開く", literal)
         panel("数学")
         page.get_by_role("button", name="数学 大問2のメモを編集", exact=True).click()
         assert textarea.input_value() == literal
@@ -139,6 +181,7 @@ with sync_playwright() as pw:
         dialog.get_by_role("button", name="キャンセル").click()
         assert "取り消す" not in panel("数学").inner_text()
         add_or_edit("数学 大問2のメモを編集", "")
+        assert shortcut.count() == 0
         assert "計算の見直し" in panel("数学").inner_text()
         assert "条件の読み落とし" not in panel("数学").inner_text()
         stored = page.evaluate(f"JSON.parse(localStorage.getItem('{KEY}')).scores")

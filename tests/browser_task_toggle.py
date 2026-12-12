@@ -60,6 +60,10 @@ try:
                             toggle.click()
                         assert toggle.get_attribute('aria-expanded') == expanded
                         assert toggle.locator('xpath=ancestor::li').locator('.quantity-card').count() == (expanded == 'true')
+                        if expanded == 'true':
+                            card = toggle.locator('xpath=ancestor::li').locator('.quantity-card')
+                            entry = card.locator('input[type=number]')
+                            assert entry.bounding_box()['y'] < card.locator('canvas').first.bounding_box()['y']
                         # Keep the pointer hover after DOM replacement. DevTools forcing
                         # hover also enables hover media queries, so use it only on desktop.
                         if not touch:

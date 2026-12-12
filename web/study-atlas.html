@@ -213,6 +213,7 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
 .exam-review-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center; padding:5px 0; }
 .exam-review-entry p { grid-column:1/-1; margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .exam-review-entry button { min-height:32px; padding:4px 10px; }
+.exam-review-shortcut { display:block; margin-top:2px; min-height:24px; padding:2px 5px; font-size:inherit; line-height:1.2; }
 #examReviewDialog { width:min(470px,calc(100% - 32px)); padding:20px; border:1px solid var(--line); border-radius:14px; }
 #examReviewDialog::backdrop { background:#09110b99; }
 #examReviewDialog h3 { margin:0 0 8px; }
@@ -1053,7 +1054,7 @@ function examGoalThresholds(subject,max){
   if(activeExamFormat==='secondary'&&['物理','化学'].includes(subject))return questionGoalThresholds(subject,max);
   return Object.fromEntries(Object.entries(scoreGoalFor(subject,activeExamFormat)).map(([key,value])=>[key,value*max/expected]));
 }
-function makeExamTable(heads,rows,compact=false,showBenchmark=false,showSelfScore=false,showGoalThresholds=true,showFeeling=false){const wrap=el('div','','table-wrap'),table=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');if(compact)table.className='exam-points-table';if(!showGoalThresholds)heads=heads.slice(0,-examThresholdLevels.length);heads=[...heads.slice(0,2),...(showSelfScore?['自己採点']:[]),...(showFeeling?['感触']:[]),...(showBenchmark?['平均目安']:[]),...heads.slice(2)];const goalStart=showGoalThresholds?heads.length-examThresholdLevels.length:Infinity;for(const [i,title] of heads.entries()){const th=el('th',title);th.scope='col';if(compact&&i>=goalStart)th.classList.add('exam-threshold','goal-'+examThresholdLevels[i-goalStart]);tr.append(th)}thead.append(tr);table.append(thead);const body=document.createElement('tbody');for(const row of rows){const tr=document.createElement('tr');if(row.total)tr.className='exam-total';const baseCells=showGoalThresholds?row.cells:row.cells.slice(0,-examThresholdLevels.length);const cells=[...baseCells.slice(0,2),...(showSelfScore?[row.selfscore]:[]),...(showFeeling?[row.feeling]:[]),...(showBenchmark?[row.benchmark]:[]),...baseCells.slice(2)];cells.forEach((v,i)=>{const cell=el(i===0?'th':'td',examCell(v));if(i===0){cell.scope='row';const details=[...(!showFeeling&&row.feeling!=null?['感触 '+row.feeling]:[]),...(row.details||[])];if(details.length)cell.append(el('small',details.join('・'),'exam-row-details'))}if(showBenchmark&&i===2+Number(showSelfScore)+Number(showFeeling))cell.classList.add('exam-reference-points');if(compact&&i>=goalStart&&v!=null)cell.classList.add('exam-threshold','goal-'+examThresholdLevels[i-goalStart]);if(i===1&&row.questionGoal)applyQuestionGoal(cell,row.questionGoal);else if(i===1&&row.totalGoal)applyExamGoal(cell,row.totalGoal);tr.append(cell)});body.append(tr)}table.append(body);wrap.append(table);return wrap}
+function makeExamTable(heads,rows,compact=false,showBenchmark=false,showSelfScore=false,showGoalThresholds=true,showFeeling=false){const wrap=el('div','','table-wrap'),table=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');if(compact)table.className='exam-points-table';if(!showGoalThresholds)heads=heads.slice(0,-examThresholdLevels.length);heads=[...heads.slice(0,2),...(showSelfScore?['自己採点']:[]),...(showFeeling?['感触']:[]),...(showBenchmark?['平均目安']:[]),...heads.slice(2)];const goalStart=showGoalThresholds?heads.length-examThresholdLevels.length:Infinity;for(const [i,title] of heads.entries()){const th=el('th',title);th.scope='col';if(compact&&i>=goalStart)th.classList.add('exam-threshold','goal-'+examThresholdLevels[i-goalStart]);tr.append(th)}thead.append(tr);table.append(thead);const body=document.createElement('tbody');for(const row of rows){const tr=document.createElement('tr');if(row.total)tr.className='exam-total';const baseCells=showGoalThresholds?row.cells:row.cells.slice(0,-examThresholdLevels.length);const cells=[...baseCells.slice(0,2),...(showSelfScore?[row.selfscore]:[]),...(showFeeling?[row.feeling]:[]),...(showBenchmark?[row.benchmark]:[]),...baseCells.slice(2)];cells.forEach((v,i)=>{const cell=el(i===0?'th':'td',examCell(v));if(i===0){cell.scope='row';const details=[...(!showFeeling&&row.feeling!=null?['感触 '+row.feeling]:[]),...(row.details||[])];if(details.length)cell.append(el('small',details.join('・'),'exam-row-details'));if(row.reviewButton)cell.append(row.reviewButton)}if(showBenchmark&&i===2+Number(showSelfScore)+Number(showFeeling))cell.classList.add('exam-reference-points');if(compact&&i>=goalStart&&v!=null)cell.classList.add('exam-threshold','goal-'+examThresholdLevels[i-goalStart]);if(i===1&&row.questionGoal)applyQuestionGoal(cell,row.questionGoal);else if(i===1&&row.totalGoal)applyExamGoal(cell,row.totalGoal);tr.append(cell)});body.append(tr)}table.append(body);wrap.append(table);return wrap}
 const examThresholdLevels=['floor','target','ideal'];
 const examResultColumns=['得点','所要時間（分）','死守','目標','理想'];
 const examThresholdFormat=new Intl.NumberFormat('ja-JP',{maximumFractionDigits:2});
@@ -1065,10 +1066,12 @@ function examResultRow(label,{score,max,minutes,feeling,partial,benchmark,selfsc
   const cells=[label,points,minutes,...examThresholdLevels.map(key=>examThresholdText(thresholds[key]))];
   return {cells,total,details:tags,benchmark,feeling:Number.isFinite(feeling)?feeling:null,selfscore:Number.isFinite(selfscore)?selfscore:null,questionGoal:question?level:null,totalGoal:question?null:level};
 }
-function examQuestionRows(questions,subject,reference,category){
-  const rows=[];
-  for(const q of questions){
-    rows.push(examResultRow(q.name,{...q,benchmark:commonBenchmarkPoints(reference,category,subject,q.max)},subject,{question:q.name,tags:q.tags||[]}));
+function examQuestionRows(group,reference,category){
+  const {questions,title:subject,record}=group,rows=[];
+  for(const [index,q] of questions.entries()){
+    const row=examResultRow(q.name,{...q,benchmark:commonBenchmarkPoints(reference,category,subject,q.max)},subject,{question:q.name,tags:q.tags||[]});
+    if(record.kind==='模試')row.reviewButton=makeExamReviewButton(group,examQuestionReviewEntry(q.name,subject),index);
+    rows.push(row);
     for(const sub of q.subparts||[])rows.push(examResultRow('　'+sub.name,{score:sub.score,selfscore:sub.selfscore,feeling:sub.feeling},null));
   }
   return rows;
@@ -1160,15 +1163,41 @@ function examReviewQuestionName(name,subject){
   if(subject==='化学')return /^(化学[123])(?:I{1,2})?$/.exec(value)?.[1]??value;
   return /^大問([0-9]+)$/.exec(value)?.[1]??value;
 }
+const examSubjectReviewEntry=subject=>({key:'subject:'+subject,label:'教科全体'});
+function examQuestionReviewEntry(question,subject){
+  const name=examReviewQuestionName(question,subject);
+  return name?{key:'question:'+subject+':'+name,label:/^\d+$/.test(name)?'大問'+name:name}:null;
+}
 function examReviewEntries(group){
-  const entries=[{key:'subject:'+group.title,label:'教科全体'}],seen=new Set();
+  const entries=[examSubjectReviewEntry(group.title)],seen=new Set();
   for(const q of group.questions){
-    const name=examReviewQuestionName(q.name,group.title);
-    if(!name||seen.has(name))continue;
-    seen.add(name);
-    entries.push({key:'question:'+group.title+':'+name,label:/^\d+$/.test(name)?'大問'+name:name});
+    const entry=examQuestionReviewEntry(q.name,group.title);
+    if(!entry||seen.has(entry.key))continue;
+    seen.add(entry.key);
+    entries.push(entry);
   }
   return entries;
+}
+function makeExamReviewButton({record,title},entry,index){
+  if(!entry)return null;
+  const {key,label}=entry,note=examReviewValue(record,key),isShortcut=index!==undefined;
+  if(isShortcut&&!note)return null;
+  const action=isShortcut?'開く':note?'編集':'書く';
+  const button=el('button',isShortcut?'メモ':action,isShortcut?'secondary exam-review-shortcut':'secondary');
+  const shortcut=isShortcut?JSON.stringify([key,index]):null;
+  button.type='button';
+  button.setAttribute('aria-label',title+' '+label+'のメモを'+action);
+  if(isShortcut)button.dataset.examReviewShortcut=shortcut;
+  else button.dataset.examReviewEntry=key;
+  button.onclick=()=>{
+    examReviewEdit={recordId:record.id,identity:examReviewIdentity(record),subject:title,key,before:note,shortcut};
+    $('#examReviewTarget').textContent=[record.name,record.date,title,label].filter(Boolean).join(' / ');
+    $('#examReviewText').value=note;
+    $('#examReviewStatus').hidden=true;
+    examReviewDialog.showModal();
+    $('#examReviewText').focus();
+  };
+  return button;
 }
 function makeExamReviewPanel(group,opened){
   const {record,title}=group,panel=el('details','','exam-review'),entries=examReviewEntries(group);
@@ -1176,21 +1205,9 @@ function makeExamReviewPanel(group,opened){
   panel.open=opened.has(panel.dataset.examReview);
   const count=entries.filter(({key})=>examReviewValue(record,key)).length;
   panel.append(el('summary','振り返りメモ'+(count?'（'+count+'件）':'')));
-  for(const {key,label} of entries){
-    const note=examReviewValue(record,key),row=el('div','','exam-review-entry');
-    const button=el('button',note?'編集':'書く','secondary');
-    button.type='button';
-    button.setAttribute('aria-label',title+' '+label+'のメモを'+(note?'編集':'書く'));
-    button.dataset.examReviewEntry=key;
-    button.onclick=()=>{
-      examReviewEdit={recordId:record.id,identity:examReviewIdentity(record),subject:title,key,before:note};
-      $('#examReviewTarget').textContent=[record.name,record.date,title,label].filter(Boolean).join(' / ');
-      $('#examReviewText').value=note;
-      $('#examReviewStatus').hidden=true;
-      examReviewDialog.showModal();
-      $('#examReviewText').focus();
-    };
-    row.append(el('strong',label),button);
+  for(const entry of entries){
+    const note=examReviewValue(record,entry.key),row=el('div','','exam-review-entry');
+    row.append(el('strong',entry.label),makeExamReviewButton(group,entry));
     if(note)row.append(el('p',note));
     panel.append(row);
   }
@@ -1202,7 +1219,14 @@ examReviewDialog.onclose=()=>{
   examReviewEdit=null;
   if(!edit)return;
   const panel=[...document.querySelectorAll('.exam-review')].find(x=>x.dataset.examReview===examReviewKey(edit.recordId,edit.subject));
-  [...(panel?.querySelectorAll('button')||[])].find(x=>x.dataset.examReviewEntry===edit.key)?.focus({preventScroll:true});
+  if(!panel)return;
+  if(edit.shortcut){
+    const button=[...panel.parentElement.querySelectorAll('.exam-review-shortcut')].find(x=>x.dataset.examReviewShortcut===edit.shortcut);
+    if(button)button.focus({preventScroll:true});
+    else panel.querySelector('summary').focus();
+  }else{
+    [...panel.querySelectorAll('button')].find(x=>x.dataset.examReviewEntry===edit.key)?.focus({preventScroll:true});
+  }
 };
 $('#examReviewForm').onsubmit=e=>{
   e.preventDefault();
@@ -1230,8 +1254,10 @@ const showGoalThresholds=activeExamFormat==='common';
 const showFeeling=activeExamFormat==='secondary';
 const showSelfScore=activeExamFormat==='secondary'&&records.some(record=>selfScoreValue(record)!==null||
   record.questions?.some(q=>Number.isFinite(q.selfscore)||q.subparts?.some(sub=>Number.isFinite(sub.selfscore))));
-const groups=examGroups(records),grid=el('div','','exam-grid');for(const group of groups){const box=el('article','','exam-card'),heading=el('h4',group.title);applySubjectAppearance(box,group.title);const headingRow=el('div','','exam-card-heading');const edit=el('button','✎','secondary paper-result-edit');edit.type='button';edit.title=group.title+'の結果を編集';edit.setAttribute('aria-label',edit.title);edit.onclick=()=>beginScoreEdit(group.record.id);headingRow.append(heading,edit);box.append(headingRow);const qs=group.questions,t=group.totals,rows=examQuestionRows(qs,group.title,reference,category);
-rows.push(examResultRow('計',{...t,minutes:completeSum(qs.map(q=>q.minutes)),benchmark:commonBenchmarkPoints(reference,category,group.title,t.max)},group.title,{total:true}));
+const groups=examGroups(records),grid=el('div','','exam-grid');for(const group of groups){const box=el('article','','exam-card'),heading=el('h4',group.title);applySubjectAppearance(box,group.title);const headingRow=el('div','','exam-card-heading');const edit=el('button','✎','secondary paper-result-edit');edit.type='button';edit.title=group.title+'の結果を編集';edit.setAttribute('aria-label',edit.title);edit.onclick=()=>beginScoreEdit(group.record.id);headingRow.append(heading,edit);box.append(headingRow);const qs=group.questions,t=group.totals,rows=examQuestionRows(group,reference,category);
+const totalRow=examResultRow('計',{...t,minutes:completeSum(qs.map(q=>q.minutes)),benchmark:commonBenchmarkPoints(reference,category,group.title,t.max)},group.title,{total:true});
+if(group.record.kind==='模試')totalRow.reviewButton=makeExamReviewButton(group,examSubjectReviewEntry(group.title),qs.length);
+rows.push(totalRow);
 box.append(makeExamTable(['大問',...examResultColumns],rows,true,Boolean(reference),showSelfScore,showGoalThresholds,showFeeling));if(!qs.length)box.append(el('p','大問別の記録はありません。','muted'));if(group.record.kind==='模試')box.append(makeExamReviewPanel(group,opened));if(t.partial)box.append(el('p','※ 元の記録にある合計です。大問の一部は未入力です。','muted'));grid.append(box)}root.append(grid);
 const key=el('p','','exam-goal-legend');key.append(document.createTextNode('目標達成：'));for(const [level,label] of [['below','死守未達'],['floor','死守'],['target','目標'],['ideal','理想']]){const tag=el('span',label,'exam-goal-key goal-'+level);key.append(tag)}key.append(document.createTextNode(' 大問の得点は、教科の目標を大問の配点に換算して判定します。'));root.append(key);const summary=el('article','','exam-card exam-summary');summary.append(el('h4','科目別の集計'));const headers=['科目',...examResultColumns];
 const rows=[...records].sort((a,b)=>formatSubjects().indexOf(a.subject)-formatSubjects().indexOf(b.subject))
@@ -1937,10 +1963,10 @@ const quantityEntryState=(entries,date)=>JSON.stringify(Object.hasOwn(entries,da
 function renderQuantity(parent,task,today){
  const q=task.quantity;if(!q||!q.start||!Number.isFinite(q.daily)||q.daily<=0)return;
  const entries=q.entries||{},unit=q.unit||'回',days=dayNumber(task.date)-dayNumber(q.start)+1,total=['total','pace'].includes(q.mode)&&Number.isSafeInteger(q.total)&&q.total>0?q.total:Math.max(0,days)*q.daily,actual=Object.values(entries).reduce((a,b)=>a+(Number.isFinite(b)?b:0),0),remaining=Math.max(0,total-actual),left=Math.max(0,dayNumber(task.date)-Math.max(dayNumber(today),dayNumber(q.start))+1);
- const box=el('div','','quantity-card');parent.append(box);const description=q.mode==='total'?'全体目標 '+total+unit+' ／ '+days+'日間に割り当て':q.mode==='pace'?'全体目標 '+total+unit+' ／ 1日 '+q.daily+unit+'（期日を自動計算）':'毎日 '+q.daily+unit+' × '+days+'日 = 目標 '+total+unit;box.append(el('p',description+' ／ 記録済み '+actual+unit+'（'+(total?Math.round(actual/total*100):0)+'%）','quantity-note'));const targetToday=quantityDailyTarget(q,task.date,today);if(today>=q.start&&today<=task.date)box.append(el('p','今日の目標 '+targetToday+unit+' ／ 実績 '+(Object.hasOwn(entries,today)?entries[today]+unit:'未記録'),'quantity-note'));box.append(el('h4','累積の進捗'));
+ const box=el('div','','quantity-card');parent.append(box);const description=q.mode==='total'?'全体目標 '+total+unit+' ／ '+days+'日間に割り当て':q.mode==='pace'?'全体目標 '+total+unit+' ／ 1日 '+q.daily+unit+'（期日を自動計算）':'毎日 '+q.daily+unit+' × '+days+'日 = 目標 '+total+unit;box.append(el('p',description+' ／ 記録済み '+actual+unit+'（'+(total?Math.round(actual/total*100):0)+'%）','quantity-note'));const targetToday=quantityDailyTarget(q,task.date,today);if(today>=q.start&&today<=task.date)box.append(el('p','今日の目標 '+targetToday+unit+' ／ 実績 '+(Object.hasOwn(entries,today)?entries[today]+unit:'未記録'),'quantity-note'));const chartHeading=el('h4','累積の進捗');box.append(chartHeading);
  box.append(el('p',remaining===0?'目標数量に到達':left?'残り '+remaining+unit+' ／ 期日まで1日あたり '+(Math.ceil(remaining/left*10)/10)+unit+ (today<q.start?'（開始日から）':'（今日を含む）'):'期日を過ぎました。残り '+remaining+unit,'quantity-note'));
  const canvas=document.createElement('canvas');canvas.setAttribute('aria-label','累積計画と記録済み実績の推移');box.append(canvas,el('p','破線：累積計画　実線：記録済み実績。未入力の日は実績に加算しません。','quantity-note'));
- const form=document.createElement('form'),dateLabel=el('label','日付'),date=document.createElement('input'),valueLabel=el('label','その日の実績（'+unit+'）'),value=document.createElement('input'),button=el('button','実績を保存');date.type='date';date.min=q.start;date.max=today;date.value=today<q.start?q.start:today;date.required=true;value.type='number';value.min='0';value.max='1000000';value.step='1';value.placeholder='未入力';button.type='submit';dateLabel.append(date);valueLabel.append(value);form.append(dateLabel,valueLabel,button);const state=el('p','','quantity-note');function update(){const present=Object.hasOwn(entries,date.value);value.value=present?entries[date.value]:'';state.textContent=present?'記録済み：'+entries[date.value]+unit:'未入力（0とは別です）'}const draft=quantityDrafts.get(task.id);date.onchange=()=>{update();quantityDrafts.set(task.id,{date:date.value,value:value.value,base:quantityEntryState(entries,date.value)})};value.oninput=()=>quantityDrafts.set(task.id,{date:date.value,value:value.value,base:quantityDrafts.get(task.id)?.date===date.value?quantityDrafts.get(task.id).base:quantityEntryState(entries,date.value)});if(draft){date.value=draft.date;update();value.value=draft.value}else update();if(today<q.start){date.disabled=true;value.disabled=true;button.disabled=true;state.textContent='開始日になると実績を記録できます。'}form.onsubmit=e=>{e.preventDefault();const fresh=data.tasks.find(x=>x.id===task.id),draft=quantityDrafts.get(task.id),base=draft?.date===date.value?draft.base:quantityEntryState(entries,date.value);if(!fresh?.quantity||JSON.stringify({...fresh.quantity,entries:undefined})!==JSON.stringify({...q,entries:undefined})||quantityEntryState(fresh.quantity.entries||{},date.value)!==base){showSaveError('この日の実績や数量目標が別の画面で更新されました。入力値は残しています。最新の記録を確認してから入力し直してください。');return}const raw=value.value.trim();if(date.value<q.start||date.value>today||raw!==''&&(!Number.isSafeInteger(Number(raw))||Number(raw)<0||Number(raw)>1000000)){alert('日付と実績を確認してください。');return}const next={...entries};if(raw==='')delete next[date.value];else next[date.value]=Number(raw);fresh.quantity.entries=next;if(saveTasks()){quantityDrafts.delete(task.id);render()}else quantityDrafts.set(task.id,{date:date.value,value:raw,base})};box.append(form,state,el('p','空欄で保存するとその日の記録を消します。日付を選ぶと過去の記録も編集できます。','quantity-note'));
+ const form=document.createElement('form'),dateLabel=el('label','日付'),date=document.createElement('input'),valueLabel=el('label','その日の実績（'+unit+'）'),value=document.createElement('input'),button=el('button','実績を保存');date.type='date';date.min=q.start;date.max=today;date.value=today<q.start?q.start:today;date.required=true;value.type='number';value.min='0';value.max='1000000';value.step='1';value.placeholder='未入力';button.type='submit';dateLabel.append(date);valueLabel.append(value);form.append(dateLabel,valueLabel,button);const state=el('p','','quantity-note');function update(){const present=Object.hasOwn(entries,date.value);value.value=present?entries[date.value]:'';state.textContent=present?'記録済み：'+entries[date.value]+unit:'未入力（0とは別です）'}const draft=quantityDrafts.get(task.id);date.onchange=()=>{update();quantityDrafts.set(task.id,{date:date.value,value:value.value,base:quantityEntryState(entries,date.value)})};value.oninput=()=>quantityDrafts.set(task.id,{date:date.value,value:value.value,base:quantityDrafts.get(task.id)?.date===date.value?quantityDrafts.get(task.id).base:quantityEntryState(entries,date.value)});if(draft){date.value=draft.date;update();value.value=draft.value}else update();if(today<q.start){date.disabled=true;value.disabled=true;button.disabled=true;state.textContent='開始日になると実績を記録できます。'}form.onsubmit=e=>{e.preventDefault();const fresh=data.tasks.find(x=>x.id===task.id),draft=quantityDrafts.get(task.id),base=draft?.date===date.value?draft.base:quantityEntryState(entries,date.value);if(!fresh?.quantity||JSON.stringify({...fresh.quantity,entries:undefined})!==JSON.stringify({...q,entries:undefined})||quantityEntryState(fresh.quantity.entries||{},date.value)!==base){showSaveError('この日の実績や数量目標が別の画面で更新されました。入力値は残しています。最新の記録を確認してから入力し直してください。');return}const raw=value.value.trim();if(date.value<q.start||date.value>today||raw!==''&&(!Number.isSafeInteger(Number(raw))||Number(raw)<0||Number(raw)>1000000)){alert('日付と実績を確認してください。');return}const next={...entries};if(raw==='')delete next[date.value];else next[date.value]=Number(raw);fresh.quantity.entries=next;if(saveTasks()){quantityDrafts.delete(task.id);render()}else quantityDrafts.set(task.id,{date:date.value,value:raw,base})};chartHeading.before(form,state,el('p','空欄で保存するとその日の記録を消します。日付を選ぶと過去の記録も編集できます。','quantity-note'));
  const history=el('div','','quantity-records');for(const d of Object.keys(entries).sort().reverse()){const b=el('button',d+'：'+entries[d]+unit,'secondary');b.type='button';b.onclick=()=>{date.value=d;date.onchange();date.focus()};history.append(b)}if(!history.childNodes.length)history.textContent='実績はまだありません。';box.append(history);
  const w=canvas.clientWidth||400,h=190,r=devicePixelRatio||1;canvas.width=w*r;canvas.height=h*r;const c=canvas.getContext('2d');c.scale(r,r);const start=dayNumber(q.start)-1,end=Math.max(start+1,dayNumber(task.date),dayNumber(today),...Object.keys(entries).map(dayNumber)),max=Math.max(1,total,actual),px=d=>35+(w-50)*(d-start)/(end-start),py=v=>h-25-(h-45)*v/max;c.strokeStyle=chartColor('#dce9df','#3b4540');c.beginPath();c.moveTo(35,10);c.lineTo(35,h-25);c.lineTo(w-15,h-25);c.stroke();c.font='11px sans-serif';c.fillStyle=chartColor('#647d6b','#b5c5bb');c.fillText(String(max),1,18);c.fillText('0',15,h-25);c.fillText('開始前',35,h-7);c.textAlign='right';c.fillText(task.date+' 期日',Math.min(w-15,px(dayNumber(task.date))),h-7);c.textAlign='left';c.strokeStyle='#92a99a';c.setLineDash([5,4]);c.beginPath();c.moveTo(px(start),py(0));c.lineTo(px(dayNumber(task.date)),py(total));c.stroke();c.setLineDash([]);c.strokeStyle='#4ba46b';c.lineWidth=2;c.beginPath();let sum=0;c.moveTo(px(start),py(0));for(const d of Object.keys(entries).sort()){const n=dayNumber(d);c.lineTo(px(n),py(sum));sum+=entries[d];c.lineTo(px(n),py(sum))}if(dayNumber(today)>=start)c.lineTo(px(dayNumber(today)),py(sum));c.stroke();
 }
