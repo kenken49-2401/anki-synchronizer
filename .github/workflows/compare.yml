@@ -1,0 +1,286 @@
+name: GraphQL vs Contents browser timing
+on:
+  push:
+    branches: [bench/gql-timing-b-1213]
+permissions:
+  contents: write
+jobs:
+  measure:
+    if: github.repository == 'kenken49-2401/anki-synchronizer' && github.run_attempt == '1'
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare fixed public snapshots
+        run: |
+          python -m pip install playwright==1.56.0
+          git init snapshots
+          snapshot() {
+            git -C snapshots fetch --no-tags --depth=1 "https://github.com/kenken49-2401/$1.git" "$2"
+            mkdir "$2"
+            git -C snapshots archive "$2" "$3" | tar -x -C "$2"
+          }
+          snapshot anki-synchronizer 209ada5453becea6e6a9c1349b7bc7e1f74c620b web
+          snapshot anki-synchronizer 739200759b4fdc7b6d9574b5f59f526b47734bfa web
+          snapshot marking-system ba5cf5af2e5922b622bd898385541fc2df869e62 .
+          snapshot marking-system 6a3cbf1a6484685db2090418a6ca57ffa1c8afe6 .
+      - name: Measure synthetic saves
+        env:
+          BENCH_TOKEN: ${{ github.token }}
+        run: |
+          python -u - <<'PY'
+          import os,json,subprocess,mimetypes,time,threading,base64,hashlib,http.client,re
+          from pathlib import Path
+          from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+          from urllib.parse import urlsplit
+          from playwright.sync_api import sync_playwright
+          token=os.environ.pop("BENCH_TOKEN")
+          repo="kenken49-2401/anki-synchronizer"
+          branch="bench/gql-samples-1213"
+          seed="18bff690d044fd72b375db74de3438af376608d4"
+          versions=[["6a3cbf1a6484685db2090418a6ca57ffa1c8afe6","ba5cf5af2e5922b622bd898385541fc2df869e62"],["739200759b4fdc7b6d9574b5f59f526b47734bfa","209ada5453becea6e6a9c1349b7bc7e1f74c620b"]]
+          import queue
+          pool=queue.LifoQueue()
+          remaining=1000
+          def reset():
+              while not pool.empty():pool.get().close()
+          def api(path,body=None):
+              global remaining
+              t=time.perf_counter()
+              reused=False
+              try:
+                  conn=pool.get_nowait()
+                  reused=True
+              except queue.Empty:
+                  conn=http.client.HTTPSConnection("api.github.com",timeout=20)
+              try:
+                  graphql=path in ['mutation','head']
+                  conn.request("POST" if graphql else "PUT" if body else "GET","/graphql" if graphql else "/repos/"+repo+path,json.dumps(body) if body else None,
+                      {"Authorization":"Bearer "+token,"User-Agent":"isolated-save-test","Content-Type":"application/json","Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"})
+                  r=conn.getresponse()
+                  data=r.read()
+                  remaining=min(remaining,int(r.getheader("X-RateLimit-Remaining","1000")))
+                  if not path.startswith('/contents/results'):
+                      row['http'].append(dict(op=path if graphql else 'PUT' if body else 'repo' if not path else 'legacy' if 'sample-0.' in path else 'file',ms=(time.perf_counter()-t)*1000,reused=reused,status=r.status))
+                  if r.status not in (200,201):raise ValueError("HTTP "+str(r.status))
+                  return json.loads(data)
+              finally:
+                  if conn.sock:pool.put(conn)
+                  else:conn.close()
+          def readhead(path):
+              q='query($ref:String!){repository(owner:"kenken49-2401",name:"anki-synchronizer"){nameWithOwner isPrivate ref(qualifiedName:$ref){target{... on Commit{oid tree{entries{name oid}}}}}}}'
+              res=api('head',dict(query=q,variables=dict(ref='refs/heads/'+branch)))
+              if res.get('errors'):raise RuntimeError('head query failed: '+str([e.get('type') for e in res['errors']]))
+              repoInfo=res['data']['repository']
+              assert repoInfo['nameWithOwner']==repo and not repoInfo['isPrivate']
+              c=repoInfo['ref']['target']
+              return c['oid'],next(x['oid'] for x in c['tree']['entries'] if x['name']==path)
+          def mutate(head,path,content):
+              assert re.fullmatch('sample-[0-9]+.json',path)
+              q='mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}'
+              spec=dict(branch=dict(repositoryNameWithOwner=repo,branchName=branch),expectedHeadOid=head,
+                  message=dict(headline='Isolated conditional save'),fileChanges=dict(additions=[dict(path=path,contents=content)]))
+              res=api('mutation',dict(query=q,variables={'input':spec}))
+              if res.get('errors'):
+                  assert not (res.get('data') or {}).get('createCommitOnBranch')
+                  return None,[e.get('type') for e in res['errors']]
+              return res['data']['createCommitOnBranch']['commit']['oid'],[]
+          def blob(raw):return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+          def control():
+              a,b='sample-101.json','sample-102.json'
+              before,sha=readhead(a)
+              assert sha==seed
+              change=base64.b64encode(b'{"fixture":"other-file"}').decode()
+              different=api('/contents/'+b,dict(branch=branch,sha=seed,content=change,message='Simulate unrelated edit'))
+              controls['other']=different['commit']['sha']
+              payload=base64.b64encode(b'{"fixture":"retry"}').decode()
+              stale,errors=mutate(before,a,payload)
+              controls['stale']=errors
+              assert not stale and errors
+              for attempt in range(5):
+                  now,currentBlob=readhead(a)
+                  if now==controls['other']:break
+                  time.sleep(1)
+              assert currentBlob==seed and now==controls['other']
+              retry,errors=mutate(now,a,payload)
+              controls['retry']=retry
+              if errors:
+                  controls['mutationErrors']=errors
+                  return False
+              assert retry
+              newPayload=base64.b64encode(b'{"fixture":"must-not-write"}').decode()
+              stale,errors=mutate(now,a,newPayload)
+              controls['sameFile']=errors
+              assert errors and not stale
+              for attempt in range(5):
+                  newHead,newBlob=readhead(a)
+                  if newHead==retry:break
+                  time.sleep(1)
+              assert newHead==retry and newBlob==blob(base64.b64decode(payload)) and newBlob!=seed
+              controls['stopOnChangedBlob']=True
+              # Forced pre-write capability failure: no mutation dispatched. Fall back with a fresh SHA.
+              c='/contents/sample-103.json'
+              meta=api('')
+              legacy=api('/contents/sample-0.json?ref='+branch)
+              assert meta['full_name']==repo and meta['visibility']=='public' and legacy['sha']==seed
+              remote=api(c+'?ref='+branch)
+              assert remote['sha']==seed
+              fallback=api(c,dict(branch=branch,sha=remote['sha'],content=change,message='Exercise guarded REST fallback'))
+              controls['restFallback']=fallback['commit']['sha']
+              return True
+          class Handler(BaseHTTPRequestHandler):
+              def log_message(self,*args):pass
+              def reply(self,body,kind="application/json"):
+                  self.send_response(200)
+                  self.send_header("Content-Type",kind)
+                  self.send_header("Content-Length",str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def do_GET(self):
+                  path=urlsplit(self.path).path
+                  if path in ['/probe','/favicon.ico']:return self.reply(b'<html></html>','text/html')
+                  if path.startswith('/proxy/'):
+                      if path=='/proxy/repo':
+                          meta=api('')
+                          assert meta['full_name']==repo and meta['visibility']=='public'
+                          meta.update(private=True,full_name='kenken49-2401/study-atlas-data')
+                      elif path=='/proxy/legacy':
+                          meta=api('/contents/sample-0.json?ref='+branch)
+                          assert meta['sha']==seed
+                          meta['sha']='9c540539d6206131178fbff1d08ed36369c6da38'
+                      elif path=='/proxy/file':
+                          meta=api(file+'?ref='+branch)
+                          assert meta['sha']==current
+                          if useGraph:
+                              head,remoteBlob=readhead(file.split('/')[-1])
+                              assert remoteBlob==current
+                              row['head']=head
+                      else:return self.send_error(404)
+                      return self.reply(json.dumps(meta).encode())
+                  if '..' in path or not re.fullmatch(r'/[a-zA-Z0-9._/-]+',path):return self.send_error(404)
+                  item=Path(str(version))/('web' if atlas else '.')/path[1:]
+                  if not item.is_file():return self.send_error(404)
+                  self.reply(item.read_bytes(),mimetypes.guess_type(path)[0] or "text/plain")
+              def do_POST(self):
+                  assert self.path=='/proxy/file' and self.headers['Origin']==origin
+                  body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                  assert body['sha']==current and body['branch']=='main'
+                  raw=base64.b64decode(body['content'],validate=True)
+                  doc=json.loads(raw)
+                  assert doc['padding']==(('z' if row['mode']=='repeat' else 'y') if atlas else 'x')*65536 and len(doc['scores'])==int(not atlas)
+                  sha=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+                  if useGraph:
+                      oid,errors=mutate(row['head'],file.split('/')[-1],body['content'])
+                      if errors:
+                          row['errors']=errors
+                          return self.send_error(409)
+                      res=dict(content=dict(sha=sha),commit=dict(sha=oid))
+                  else:
+                      res=api(file,dict(branch=branch,sha=current,content=body['content'],message='Isolated conditional save'))
+                  assert res['content']['sha']==sha and re.fullmatch('[a-f0-9]{40}',res['commit']['sha'])
+                  row.update(commit=res['commit']['sha'],blob=sha,bytes=len(raw))
+                  self.reply(json.dumps(res).encode())
+          server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+          origin='http://127.0.0.1:'+str(server.server_port)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          bridge="""
+          let real=window.fetch;
+          window.calls=[];
+          window.fetch=async(url,opt={})=>{
+           if(!String(url).startsWith('https://api.github.com/'))return real(url,opt);
+           let path=url.includes('study.enc')?'legacy':url.includes('/contents/')?'file':'repo';
+           let write=opt.method==='PUT';
+           let rec={op:write?'PUT':path,begin:performance.now()-(window.start||0)};
+           calls.push(rec);
+           let res=await real('/proxy/'+path,write?{method:'POST',body:opt.body}:{});
+           let buf=await res.arrayBuffer();
+           rec.end=performance.now()-(window.start||0);
+           if(write && res.ok)window.put=rec.end;
+           return new Response(buf,{status:res.status});
+          };
+          """
+          def prepare():
+              p=b.new_page()
+              p.set_default_timeout(20000)
+              p.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
+              p.add_init_script(bridge)
+              p.goto(origin+'/'+('study-atlas.html#data' if atlas else 'index.html'))
+              if atlas:
+                  p.fill('#cloudToken','fixture')
+                  p.uncheck('#rememberConnection')
+                  p.evaluate("document.querySelector('#cloudConnect').addEventListener('click',()=>window.connected=performance.now(),true)")
+                  p.click('#cloudConnect')
+                  p.wait_for_function("document.querySelector('#cloudStatus').textContent.includes('接続しました')")
+                  row['connect']=p.evaluate('performance.now()-connected')
+                  assert p.evaluate("studyBridge.replace({...studyBridge.get(),padding:'y'.repeat(65536)})")
+              else:
+                  p.wait_for_selector('#submit-save:enabled')
+                  if mode=='warm':
+                      p.evaluate("async()=>await (await import('./device-token.mjs')).storeToken('fixture')")
+                      p.reload()
+                      p.wait_for_selector('#submit-save:enabled')
+                      if not old:p.wait_for_function("calls.some(c=>c.op==='file' && c.end)")
+                  else:
+                      p.click('#token-summary')
+                      p.fill('[name=token]','fixture')
+                      p.uncheck('[name=rememberToken]')
+                  p.check('[name=confirmZero]')
+              if mode=='warm':p.wait_for_timeout(600)
+              p.evaluate("""a=>{
+                let status=document.querySelector(a?'#cloudStatus':'#save-status');
+                new MutationObserver(()=>{if(status.textContent.includes(a?'同期済み':'保存しました'))window.ui=performance.now()-start}).observe(status,{childList:true});
+                document.querySelector(a?'#cloudSave':'#submit-save').addEventListener('click',()=>window.start=performance.now(),true)
+              }""",atlas)
+              return p
+          def save(p):
+              row['setup']=row['http']
+              row['http']=[]
+              p.evaluate("()=>{calls.length=0;window.ui=window.put=0}")
+              p.click('#cloudSave' if atlas else '#submit-save')
+              p.wait_for_function('window.ui && window.put')
+              row.update(p.evaluate("({put,ui,calls})"))
+              assert 'commit' in row and row['calls'][-1]['op']=='PUT'
+              print(row['index'],row['mode'],row['put'],remaining,flush=True)
+          
+          rows=[]
+          controls={'http':[]}
+          row=controls
+          index=0
+          mode='warm'
+          old=False
+          current=seed
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(executable_path='/usr/bin/google-chrome')
+              try:
+                  p=b.new_page()
+                  p.goto(origin+'/probe')
+                  controls['cors']=p.evaluate("""async()=>{try{
+                    const r=await fetch('https://api.github.com/graphql',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer synthetic-invalid'},body:JSON.stringify({query:'{viewer{login}}'}),signal:AbortSignal.timeout(10000)});
+                    return {status:r.status,readable:Boolean((await r.text()).length)}
+                  }catch(e){return {error:e.name}}}""")
+                  p.close()
+                  permitted=control()
+                  print('control',permitted,controls.get('mutationErrors'),controls.get('cors'),flush=True)
+                  for i in range(20):
+                      for atlas in ([False,True] if i%2==0 else [True,False]):
+                          for useGraph in ([False,True] if i%2==0 else [True,False]):
+                              if useGraph and not permitted:continue
+                              if remaining<18:raise RuntimeError("quota reserve")
+                              index+=1
+                              reset()
+                              version=versions[atlas][1]
+                              file='/contents/sample-'+str(index)+'.json'
+                              row=dict(pair=i,index=index,atlas=atlas,graph=useGraph,version=version,browser=b.version,mode=mode,http=[])
+                              rows.append(row)
+                              p=prepare()
+                              save(p)
+                              p.close()
+                              time.sleep(1)
+              except Exception as e:
+                  row['failure']=type(e).__name__
+                  raise
+              finally:
+                  b.close()
+                  reset()
+                  out=base64.b64encode(json.dumps(dict(controls=controls,rows=rows)).encode()).decode()
+                  api('/contents/results-'+os.environ['GITHUB_RUN_ID']+'.json',dict(branch=branch,content=out,message='Save isolated GraphQL comparison'))
+          PY
