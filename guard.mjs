@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {prepareStudyBase, clearStudyBase, saveResult} from './marking-system/study-atlas.mjs';
+const date='2026-12-13';
+const result={year:2026,subject:'physics',max:60,questions:[4,0,1].map((score,i)=>({name:'物理'+(i+1),score,max:20,items:[{name:'問ア',score,max:20}]}))};
+const data={schema_version:1,studies:[],scores:[],tasks:[]};
+let calls=[], reject=false, disconnect=false;
+const fetchImpl=async(url,opts)=>{
+  calls.push([url,opts.method]);
+  if (opts.method==='PUT') return Response.json({content:{sha:'b'.repeat(40)}});
+  if(url.includes('study.enc'))return Response.json({sha:'9c540539d6206131178fbff1d08ed36369c6da38'});
+  if(url.includes('/contents/'))return Response.json({type:'file',encoding:'base64',sha:'a'.repeat(40),content:Buffer.from(JSON.stringify(data)).toString('base64')});
+  if(disconnect)clearStudyBase();
+  return Response.json({private:true,full_name:'kenken49-2401/study-atlas-data'},{status:reject?403:200});
+};
+const save=()=>saveResult('fixture',result,date,{fetchImpl});
+const original=Date.now;
+for (const dt of [-1000,299999,300000,600000]){
+  clearStudyBase();
+  Date.now=()=>1000000;
+  await prepareStudyBase('fixture',fetchImpl);
+  Date.now=()=>1000000+dt;
+  calls=[];
+  await save();
+  assert.equal(calls.length,dt===299999?3:6);
+}
+Date.now=original;
+await prepareStudyBase('fixture',fetchImpl);
+calls=[];
+reject=true;
+await assert.rejects(save(),/403/);
+assert.ok(!calls.some(c=>c[1]==='PUT'));
+reject=false;
+calls=[];
+await save();
+assert.equal(calls.length,6);
+await prepareStudyBase('fixture',fetchImpl);
+calls=[];
+disconnect=true;
+await assert.rejects(save(),/接続/);
+assert.ok(!calls.some(c=>c[1]==='PUT'));
+disconnect=false;
+calls=[];
+const results=await Promise.allSettled([save(),save()]);
+assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+assert.equal(calls.filter(c=>c[1]==='PUT').length,1);
+console.log('Expiry, rollback, revoked access, disconnect, overlapping calls OK');
