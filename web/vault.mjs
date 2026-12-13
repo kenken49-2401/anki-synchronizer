@@ -136,12 +136,13 @@ export async function encryptData(value, masterKey) {
   }
 }
 
-export async function fetchPackage(url = "./snapshot.enc.json", limit = MAX_PACKAGE, { signal } = {}) {
+export async function fetchPackage(url = "./snapshot.enc.json", limit = MAX_PACKAGE, { signal, priority } = {}) {
   const res = await fetch(url, {
     cache: "no-store",
     credentials: "omit",
     redirect: "error",
     ...(signal ? { signal } : {}),
+    ...(priority ? { priority } : {}),
   });
   if (res.status === 404)
     throw new Error(

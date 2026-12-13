@@ -11,6 +11,44 @@ const channel = typeof BroadcastChannel === "function"
 let key;
 let active;
 
+// Only the initial view may consume this encrypted package. Explicit refresh
+// and sync checks always fetch a fresh snapshot.
+const snapshotURL = assetURL("snapshot.enc.json");
+let preload;
+function discardPreload() {
+  if (!preload) return;
+  clearTimeout(preload.timer);
+  preload.controller.abort();
+  preload = null;
+}
+
+export function preloadIntegratedAnki() {
+  if (preload || active) return;
+  const controller = new AbortController();
+  const ttl = 5 * 60_000;
+  const entry = { controller, expires: Date.now() + ttl };
+  preload = entry;
+  entry.timer = setTimeout(discardPreload, ttl);
+  entry.task = fetchPackage(snapshotURL, undefined, {
+    signal: controller.signal, priority: "low",
+  }).catch(() => {
+    if (preload === entry) discardPreload();
+    return null;
+  });
+}
+
+async function initialPackage() {
+  if (preload && Date.now() >= preload.expires) discardPreload();
+  const entry = preload;
+  if (entry) {
+    clearTimeout(entry.timer);
+    preload = null;
+    const data = await entry.task;
+    if (data) return data;
+  }
+  return fetchPackage(snapshotURL);
+}
+
 function element(tag, text) {
   const el = document.createElement(tag);
   if (text) el.textContent = text;
@@ -64,12 +102,14 @@ export function mountIntegratedAnki(root, mode, signal) {
     view.replaceChildren(form);
   }
 
-  async function open(candidate) {
+  async function open(candidate, refreshData = false) {
     if (!live()) return;
     release();
     const attempt = revision;
     status.textContent = "Ankiのカードを読み込み中…";
-    const snapshot = await decryptPackage(await fetchPackage(assetURL("snapshot.enc.json")), candidate);
+    const encrypted = await (refreshData ? fetchPackage(snapshotURL) : initialPackage());
+    if (!live() || revision !== attempt) return;
+    const snapshot = await decryptPackage(encrypted, candidate);
     if (!live() || revision !== attempt) return;
     const urls = await createMediaURLs(snapshot, candidate, assetURL);
     if (!live() || revision !== attempt) { revokeMediaURLs(urls); return; }
@@ -79,7 +119,7 @@ export function mountIntegratedAnki(root, mode, signal) {
     const refresh = element("button", "Ankiデータを更新");
     const logout = element("button", "Ankiからログアウト");
     refresh.className = logout.className = "secondary";
-    refresh.onclick = () => open(candidate).catch(() => {
+    refresh.onclick = () => open(candidate, true).catch(() => {
       if (live() && key === candidate) status.textContent = "Ankiデータを更新できませんでした。";
     });
     logout.onclick = async () => {
@@ -139,10 +179,12 @@ export function mountIntegratedAnki(root, mode, signal) {
 
 channel?.addEventListener("message", (event) => {
   if (event.data !== "logout") return;
+  discardPreload();
   key = null;
   active?.();
 });
 window.addEventListener("pagehide", () => {
+  discardPreload();
   key = null;
   active?.();
 });
