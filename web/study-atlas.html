@@ -222,7 +222,13 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
 #examReviewText { width:100%; min-height:110px; padding:9px; resize:vertical; font:inherit; font-size:16px; color:inherit; background:transparent; border:1px solid var(--line); border-radius:8px; }
 #paperResultDialog { width:min(360px,calc(100% - 32px)); box-sizing:border-box; padding:20px; border:1px solid var(--line); border-radius:14px; }
 #paperResultDialog::backdrop { background:#09110b99; }
-#paperResultForm { display:grid; gap:12px; }
+#paperResultForm { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+#paperResultDialog { max-height:90vh; max-height:90dvh; overflow:auto; overscroll-behavior:contain; }
+#paperComment { display:block; width:100%; box-sizing:border-box; font:inherit; font-size:16px; line-height:1.55; color:inherit; background:transparent; border:1px solid var(--line); border-radius:8px; padding:9px; resize:vertical; min-height:7em; overflow-wrap:anywhere; }
+#paperCommentHint { font-size:12px; }
+#paperLinkedReview p { white-space:pre-wrap; overflow-wrap:anywhere; max-height:12em; overflow:auto; }
+.paper-result-edit.has-comment { position:relative; }
+.paper-result-edit.has-comment::after { content:""; position:absolute; top:2px; right:2px; width:5px; height:5px; border-radius:50%; background:currentColor; }
 #paperResultForm p { margin:0; }
 #paperResultTagField { min-width:0; margin:0; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
 #paperResultTags { display:grid; gap:4px; max-height:28vh; overflow:auto; }
@@ -315,18 +321,12 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
   line-height: 1;
   font-size: calc(13 * var(--paper-unit));
 }
-#paperTable button.danger {
-  min-height: calc(32 * var(--paper-unit));
-  padding: calc(5 * var(--paper-unit)) calc(10 * var(--paper-unit));
-  font-size: calc(11 * var(--paper-unit));
-}
 @media(min-width:900px){
   #paperTableViewport { container-type:inline-size; }
   #paperTable { min-width: calc(100cqw * var(--paper-zoom)); }
   #paperTable tr>:first-child { width: calc(60 * var(--paper-unit)); }
-  #paperTable tr>:last-child:not([colspan]) { width: calc(100 * var(--paper-unit)); }
   #paperTable .paper-cell {
-    width: max(calc(75 * var(--paper-unit)), calc((100cqw - 160px) * var(--paper-zoom) / var(--paper-question-count, 6)));
+    width: max(calc(75 * var(--paper-unit)), calc((100cqw - 60px) * var(--paper-zoom) / var(--paper-question-count, 6)));
   }
   #paperTable .paper-tag-list { max-width:none; }
 }
@@ -561,7 +561,13 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
   <form id="paperResultForm">
     <label>所要時間（分）<input name="minutes" type="number" min="1" step="1" inputmode="numeric"></label>
     <label>点数<input name="score" type="number" min="0" step="any" inputmode="decimal"></label>
-    <p class="muted">15点以上は「解いた」、15点未満は「要復習」です。時間だけの記録も保存できます。</p>
+    <p class="muted">15点以上は「解いた」、15点未満は「要復習」です。コメントだけでも保存できます。</p>
+    <div>
+      <label for="paperComment">コメント（任意）</label>
+      <textarea id="paperComment" rows="4" maxlength="2000" aria-describedby="paperCommentHint" placeholder="つまずいた点や次に試したい解き方" autocomplete="off" spellcheck="false"></textarea>
+      <p id="paperCommentHint" class="muted">2,000文字まで。空欄で保存すると削除されます。</p>
+    </div>
+    <details id="paperLinkedReview" hidden><summary>採点記録の振り返りメモを見る</summary><p></p></details>
     <fieldset id="paperResultTagField"><legend>タグ</legend><div id="paperResultTags"></div></fieldset>
     <p id="paperResultStatus" role="status" hidden></p>
     <div class="paper-result-actions"><button type="submit">保存</button><button type="button" class="secondary" id="paperResultCancel">キャンセル</button></div>
@@ -633,6 +639,12 @@ let data={studies:[],scores:[],tasks:[]};
 const validNearGoalDate=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s+'T00:00:00Z')) && new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 function validCommonGoals(value){return value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([subject,levels])=>Object.hasOwn({国語:200,数学1A:100,数学2BC:100,数学1A2B:100,数学3C:100,英語R:100,英語L:100,物理:100,化学:100,政経:100,情報:100,合計:1000},subject)&&levels&&typeof levels==='object'&&!Array.isArray(levels)&&Object.entries(levels).every(([key,v])=>['floor','target','ideal'].includes(key)&&Number.isFinite(v)&&v>=0&&v<=({国語:200,合計:1000}[subject]||100)))}
 function validNearGoalSubjects(value,format='secondary'){if(format==='common')return value===undefined||(value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([subject,v])=>Object.hasOwn({国語:200,数学1A:100,数学2BC:100,数学1A2B:100,数学3C:100,英語R:100,英語L:100,物理:100,化学:100,政経:100,情報:100},subject)&&Number.isFinite(v)&&v>=0&&v<=({国語:200}[subject]||100))); return value===undefined||(value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([subject,target])=>Object.hasOwn({英語:120,数学:120,国語:80,理科:120,物理:60,化学:60},subject)&&typeof target==='number'&&Number.isFinite(target)&&target>=0&&target<=({英語:120,数学:120,国語:80,理科:120,物理:60,化学:60})[subject]))}
+function validPaperComments(comments){
+  return comments===undefined||(
+    comments && typeof comments==='object' && !Array.isArray(comments) &&
+    Object.values(comments).every(text=>typeof text==='string' && text.length<=2000)
+  );
+}
 function validPaperResults(results){
   return results===undefined||(
     results&&typeof results==='object'&&!Array.isArray(results)&&
@@ -687,7 +699,7 @@ function validTagGroups(value){
     Object.hasOwn(subjectTagGroups,category)&&object(items)&&Object.entries(items).every(([tag,group])=>
       tag.trim()&&tag.length<=50&&tagGroupNames(category).includes(normalizeTagGroup(category,group))));
 }
-const valid=x=>x && validTagGroups(x.tagGroups) && (x.commonScoreGoals===undefined||validCommonGoals(x.commonScoreGoals)) && (x.nearGoals===undefined || (Array.isArray(x.nearGoals) && x.nearGoals.length<=500 && x.nearGoals.every(g=>g && typeof g.id==='string' && typeof g.name==='string' && g.name.length<=100 && validNearGoalDate(g.date) && Number.isFinite(g.target) && g.target>=0 && g.target<=100000 && (g.examFormat===undefined||['secondary','common'].includes(g.examFormat))&&validNearGoalSubjects(g.subjectTargets,g.examFormat)&&(g.examFormat!=='common'||g.target<=1000) && typeof g.issue==='string' && g.issue.length<=300 && typeof g.action==='string' && g.action.length<=300))) && (x.hiddenTags===undefined || (x.hiddenTags && typeof x.hiddenTags==='object' && !Array.isArray(x.hiddenTags) && Object.values(x.hiddenTags).every(a=>Array.isArray(a) && a.every(t=>typeof t==='string' && t.length<=300)))) && (x.tagCatalog===undefined || (x.tagCatalog && typeof x.tagCatalog==='object' && !Array.isArray(x.tagCatalog) && Object.values(x.tagCatalog).every(a=>Array.isArray(a) && a.every(t=>typeof t==='string' && t.length<=50)))) && (x.pastPapers===undefined || (Array.isArray(x.pastPapers) && x.pastPapers.every(p=>p && typeof p.id==='string' && typeof p.exam==='string' && typeof p.subject==='string' && Number.isInteger(p.year) && p.year>=1900 && p.year<=2100 && p.statuses && typeof p.statuses==='object' && !Array.isArray(p.statuses) && Object.values(p.statuses).every(v=>['new','done','review'].includes(v)) && validPaperResults(p.resultsByQuestion)))) && ['studies','scores','tasks'].every(k=>Array.isArray(x[k])) && x.studies.every(x=>x&&typeof x.id==='string'&&typeof x.date==='string'&&typeof x.subject==='string'&&Number.isFinite(x.minutes)&&x.minutes>0) && x.scores.every(x=>x&&typeof x.id==='string'&&(x.examFormat===undefined||['secondary','common'].includes(x.examFormat))&&typeof x.date==='string'&&typeof x.name==='string'&&typeof x.subject==='string'&&Number.isFinite(x.score)&&Number.isFinite(x.max)&&x.max>0&&x.score>=0&&x.score<=x.max&&(x.questions===undefined||Array.isArray(x.questions)&&x.questions.every(q=>q&&typeof q==='object'&&!Array.isArray(q)))) && x.tasks.every(x=>x&&typeof x.id==='string'&&typeof x.date==='string'&&typeof x.title==='string'&&typeof x.done==='boolean'&&(x.priority===undefined||['high','medium','low'].includes(x.priority)));
+const valid=x=>x && validTagGroups(x.tagGroups) && (x.commonScoreGoals===undefined||validCommonGoals(x.commonScoreGoals)) && (x.nearGoals===undefined || (Array.isArray(x.nearGoals) && x.nearGoals.length<=500 && x.nearGoals.every(g=>g && typeof g.id==='string' && typeof g.name==='string' && g.name.length<=100 && validNearGoalDate(g.date) && Number.isFinite(g.target) && g.target>=0 && g.target<=100000 && (g.examFormat===undefined||['secondary','common'].includes(g.examFormat))&&validNearGoalSubjects(g.subjectTargets,g.examFormat)&&(g.examFormat!=='common'||g.target<=1000) && typeof g.issue==='string' && g.issue.length<=300 && typeof g.action==='string' && g.action.length<=300))) && (x.hiddenTags===undefined || (x.hiddenTags && typeof x.hiddenTags==='object' && !Array.isArray(x.hiddenTags) && Object.values(x.hiddenTags).every(a=>Array.isArray(a) && a.every(t=>typeof t==='string' && t.length<=300)))) && (x.tagCatalog===undefined || (x.tagCatalog && typeof x.tagCatalog==='object' && !Array.isArray(x.tagCatalog) && Object.values(x.tagCatalog).every(a=>Array.isArray(a) && a.every(t=>typeof t==='string' && t.length<=50)))) && (x.pastPapers===undefined || (Array.isArray(x.pastPapers) && x.pastPapers.every(p=>p && typeof p.id==='string' && typeof p.exam==='string' && typeof p.subject==='string' && Number.isInteger(p.year) && p.year>=1900 && p.year<=2100 && p.statuses && typeof p.statuses==='object' && !Array.isArray(p.statuses) && Object.values(p.statuses).every(v=>['new','done','review'].includes(v)) && validPaperResults(p.resultsByQuestion) && validPaperComments(p.commentsByQuestion)))) && ['studies','scores','tasks'].every(k=>Array.isArray(x[k])) && x.studies.every(x=>x&&typeof x.id==='string'&&typeof x.date==='string'&&typeof x.subject==='string'&&Number.isFinite(x.minutes)&&x.minutes>0) && x.scores.every(x=>x&&typeof x.id==='string'&&(x.examFormat===undefined||['secondary','common'].includes(x.examFormat))&&typeof x.date==='string'&&typeof x.name==='string'&&typeof x.subject==='string'&&Number.isFinite(x.score)&&Number.isFinite(x.max)&&x.max>0&&x.score>=0&&x.score<=x.max&&(x.questions===undefined||Array.isArray(x.questions)&&x.questions.every(q=>q&&typeof q==='object'&&!Array.isArray(q)))) && x.tasks.every(x=>x&&typeof x.id==='string'&&typeof x.date==='string'&&typeof x.title==='string'&&typeof x.done==='boolean'&&(x.priority===undefined||['high','medium','low'].includes(x.priority)));
 try{const s=localStorage.getItem(KEY);if(s){const parsed=JSON.parse(s);if(valid(parsed)){data=migrateScienceTags(parsed);const migrated=JSON.stringify(data);if(migrated!==s){markDataPending();localStorage.setItem(KEY,migrated)}}else throw Error()}}catch(e){$('#status').textContent='保存データを読み込めませんでした。バックアップを確認してください。'}
 let lastStoredData=localStorage.getItem(KEY),lastCommittedData=structuredClone(data);
 function showSaveError(message){$('#status').textContent=message;$('#saveErrorText').textContent=message;$('#saveError').hidden=false}
@@ -1412,6 +1424,20 @@ function paperEntries(){return Array.isArray(data.pastPapers)?data.pastPapers:[]
 const paperResultDialog=$('#paperResultDialog'),paperResultForm=$('#paperResultForm');
 let paperResultEdit=null;
 
+// Paper rows can exist without a score. Never copy a linked review into a paper row.
+function paperComment(row,name){
+  return Object.hasOwn(row?.commentsByQuestion||{},name)?row.commentsByQuestion[name]:'';
+}
+function linkedPaperReview(row,name){
+  const record=paperScoreRecord(row,data.scores);
+  if(!record || !Array.isArray(record.questions))return '';
+  const subject=categoryFor(row.subject,name);
+  const key=examQuestionReviewEntry(name,subject)?.key;
+  if(!key)return '';
+  const matching=record.questions.filter(q=>categoryFor(row.subject,q.name)===subject &&
+    examQuestionReviewEntry(q.name,subject)?.key===key);
+  return matching.length===1?examReviewValue(record,key):'';
+}
 function openPaperResult(row,name,trigger){
   const result=Object.hasOwn(row.resultsByQuestion||{},name)?row.resultsByQuestion[name]:null;
   paperResultEdit={
@@ -1421,6 +1447,11 @@ function openPaperResult(row,name,trigger){
   $('#paperResultQuestion').textContent=row.exam+' '+row.year+'年度 · '+row.subject+' '+name;
   paperResultForm.elements.minutes.value=result?.minutes??'';
   paperResultForm.elements.score.value=result?.score??'';
+  $('#paperComment').value=paperComment(row,name);
+  const review=$('#paperLinkedReview'),note=linkedPaperReview(row,name);
+  review.open=false;
+  review.hidden=!note;
+  review.querySelector('p').textContent=note;
   const tags=$('#paperResultTags');
   const hideTags=highlightedPaperYears.has(Number(row.year));
   $('#paperResultTagField').hidden=hideTags;
@@ -1428,12 +1459,15 @@ function openPaperResult(row,name,trigger){
   if(!hideTags)makeTagOptions(tags,[categoryFor(row.subject,name)],row.tagsByQuestion?.[name]||[]);
   $('#paperResultStatus').hidden=true;
   paperResultDialog.showModal();
+  paperResultDialog.scrollTop=0;
 }
 
 $('#paperResultCancel').onclick=()=>paperResultDialog.close();
 paperResultDialog.addEventListener('close',()=>{
   const edit=paperResultEdit;
   paperResultEdit=null;
+  $('#paperComment').value='';
+  $('#paperLinkedReview p').textContent='';
   if(!edit)return;
   if(edit.trigger.isConnected&&!edit.trigger.closest('[hidden]')){
     edit.trigger.focus({preventScroll:true});
@@ -1460,11 +1494,32 @@ paperResultForm.onsubmit=event=>{
   }
   const minutes=paperResultForm.elements.minutes.valueAsNumber;
   const score=paperResultForm.elements.score.valueAsNumber;
-  const result={};
+  const text=$('#paperComment').value;
+  if(text.length>examReviewLimit){
+    status.textContent='コメントは2,000文字以内で入力してください。';
+    status.hidden=false;
+    return;
+  }
+  const comment=text.trim()?text:'';
+  if(comment!==paperComment(row,edit.name)){
+    // Keep the empty map to allow a deletion to merge with edits to other questions.
+    const comments={...row.commentsByQuestion,[edit.name]:comment};
+    if(!comment)delete comments[edit.name];
+    row.commentsByQuestion=comments;
+  }
+  const previous=row.resultsByQuestion?.[edit.name];
+  const result={...previous};
   if(Number.isFinite(minutes))result.minutes=minutes;
-  if(Number.isFinite(score))result.score=score;
+  else delete result.minutes;
+  if(Number.isFinite(score)){
+    if(previous?.score!==score)delete result.markingSystem;
+    result.score=score;
+  }else{
+    delete result.score;
+    if(previous?.score!==undefined)delete result.markingSystem;
+  }
   const results={...row.resultsByQuestion,[edit.name]:result};
-  if(!Object.keys(result).length)delete results[edit.name];
+  if(result.score===undefined && result.minutes===undefined)delete results[edit.name];
   if(Object.keys(results).length)row.resultsByQuestion=results;
   else delete row.resultsByQuestion;
   if(!highlightedPaperYears.has(Number(row.year))){
@@ -1511,17 +1566,20 @@ function appendPaperResult(cell,row,name,state,recorded,reference,difficulty,exp
     cell.append(resultLine);
   }
   const editLine=el('div','','paper-result-line');
-  editLine.append(paperResultEditButton(row.id,row.year,name,state));
+  editLine.append(paperResultEditButton(row.id,row.year,name,state,row));
   cell.append(editLine);
 }
 
-function paperResultEditButton(paperId,year,name,state){
+function paperResultEditButton(paperId,year,name,state,source){
   const button=el('button','✎','secondary paper-result-edit');
   button.type='button';
   button.dataset.paperId=paperId;
   button.dataset.question=name;
-  button.title='点数・時間・タグを編集';
-  button.setAttribute('aria-label',year+'年度 '+name+'（'+paperStatuses[state]+'）の点数・時間・タグを編集');
+  const row=source||paperEntries().find(item=>String(item.id)===String(paperId));
+  const hasComment=!!paperComment(row,name);
+  button.classList.toggle('has-comment',hasComment);
+  button.title='点数・時間・タグ・コメントを編集'+(hasComment?'（コメントあり）':'');
+  button.setAttribute('aria-label',year+'年度 '+name+'（'+paperStatuses[state]+'）の'+button.title);
   button.onclick=()=>{
     const row=paperEntries().find(item=>String(item.id)===String(paperId));
     if(row)openPaperResult(row,name,button);
@@ -1825,9 +1883,9 @@ function renderPapers(){
  const emptyMessage=subjectEntries.length?'1993年度以降の記録がありません。1992年度以前も表示すると確認できます。':'登録済みの年度はありません。';
  const savedTags=[...new Set(entries.filter(row=>!highlightedPaperYears.has(Number(row.year))).flatMap(row=>Object.values(row.tagsByQuestion||{}).flat()).filter(x=>typeof x==='string'))],categories=subject.value==='理科'?['物理','化学']:subject.value?[subject.value]:[],filterPicker=makeTagPicker(categories,[...new Set([...paperFilterTags,...savedTags])]);for(const checkbox of filterPicker.querySelectorAll('input'))checkbox.checked=paperFilterTags.includes(checkbox.value);const updateFilterSummary=()=>{filterPicker.querySelector('summary').textContent=paperFilterTags.length?paperFilterTags.join('・'):'タグを選択'};updateFilterSummary();filterPicker.addEventListener('change',()=>{paperFilterTags=readPicker(filterPicker);updateFilterSummary();applyPaperFilters()});$('#paperFilterTags').replaceChildren(filterPicker);
  renderPaperGroupFilter(categories);
- const cols=paperQuestionColumns(subject.value);for(const row of entries)for(const name of [...Object.keys(row.statuses||{}),...Object.keys(row.tagsByQuestion||{}),...Object.keys(row.resultsByQuestion||{})])if(!cols.includes(name))cols.push(name);const table=$('#paperTable');
+ const cols=paperQuestionColumns(subject.value);for(const row of entries)for(const name of [...Object.keys(row.statuses||{}),...Object.keys(row.tagsByQuestion||{}),...Object.keys(row.resultsByQuestion||{}),...Object.keys(row.commentsByQuestion||{})])if(!cols.includes(name))cols.push(name);const table=$('#paperTable');
  table.style.setProperty('--paper-question-count',Math.max(1,cols.length));
- const head=el('thead',''),h=el('tr','');for(const t of ['年度',...cols,'操作']){const cell=el('th',t);cell.scope='col';h.append(cell)}head.append(h);
+ const head=el('thead',''),h=el('tr','');for(const t of ['年度',...cols]){const cell=el('th',t);cell.scope='col';h.append(cell)}head.append(h);
  const body=el('tbody','');let done=0,review=0,total=0;
  for(const row of entries){const record=paperScoreRecord(row,data.scores),tr=el('tr',''),year=el('th',String(row.year));year.scope='row';
  const hideTags=highlightedPaperYears.has(Number(row.year));
@@ -1877,8 +1935,8 @@ function renderPapers(){
  }
  tr.append(td);
  }
- const td=el('td','');const del=el('button','年度を削除','danger');del.type='button';del.onclick=()=>{if(confirm(row.exam+' '+row.subject+' '+row.year+'年度の記録を削除しますか？')){data.pastPapers=paperEntries().filter(x=>x.id!==row.id);save()}};td.append(del);tr.append(td);body.append(tr)}
- if(!entries.length){const tr=el('tr',''),td=el('td',emptyMessage);td.colSpan=cols.length+2;tr.append(td);body.append(tr)}table.replaceChildren(head,body);applyPaperFilters();
+ body.append(tr)}
+ if(!entries.length){const tr=el('tr',''),td=el('td',emptyMessage);td.colSpan=cols.length+1;tr.append(td);body.append(tr)}table.replaceChildren(head,body);applyPaperFilters();
  if(paperTopicIndex.open)renderPaperTopicIndex();
  $('#paperReference').textContent=subject.value==='数学'?'※は「数学(前期)」の参考値です。大学・試験名は自動では照合しません。時間は別の取組の記録の場合があります。':subject.value==='理科'?'※は「理科過去問」シートの年度別参考値です。大学・試験名は自動では照合しません。':'';
  $('#paperSummary').textContent=total?(subject.value==='数学'?'2000年度以降 · ':'')+'全'+total+'問 · 解いた '+done+'問 · 要復習 '+review+'問 · 未着手 '+(total-done-review)+'問':entries.length&&subject.value==='数学'?'2000年度以降の集計対象がありません。':emptyMessage;

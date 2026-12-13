@@ -11,3 +11,17 @@ assert.deepEqual(x.conflicts,[]);
 assert.deepEqual(x.data.scores[0].reviewNotes,{[mathQuestion]:'別のメモ'});
 x=merge(mathNotes({[mathSubject]:'元のメモ'}),mathNotes({}),mathNotes({[mathSubject]:'書き直し'}));
 assert.equal(x.conflicts[0].path,'scores[test].reviewNotes.'+mathSubject);
+
+const paperComments=commentsByQuestion=>({pastPapers:[{id:'paper',...(commentsByQuestion?{commentsByQuestion}:{})}]});
+x=merge(paperComments(),paperComments({1:'A'}),paperComments({2:'B'}));
+assert.deepEqual(x.conflicts,[]);
+assert.deepEqual(x.data.pastPapers[0].commentsByQuestion,{1:'A',2:'B'});
+x=merge(paperComments({1:'A'}),paperComments({}),paperComments({1:'A',2:'B'}));
+assert.deepEqual(x.conflicts,[]);
+assert.deepEqual(x.data.pastPapers[0].commentsByQuestion,{2:'B'});
+for(const local of [{},{1:'B'}]){
+  const args=[paperComments({1:'A'}),paperComments(local),paperComments({1:'C'})];
+  const path='pastPapers[paper].commentsByQuestion.1';
+  assert.deepEqual(merge(...args).conflicts.map(c=>c.path),[path]);
+  assert.deepEqual(merge(...args,{[path]:'remote'}).data.pastPapers[0].commentsByQuestion,{1:'C'});
+}

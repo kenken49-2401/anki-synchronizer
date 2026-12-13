@@ -28,7 +28,7 @@ with sync_playwright() as playwright:
         page.add_init_script(f"""
           if (!localStorage.getItem('{KEY}')) {{
             localStorage.setItem('{KEY}', JSON.stringify({{
-              studies: [], tasks: [], scienceTagVersion: 2,
+              studies: [], tasks: [], scienceTagVersion: 2, tagCatalog: {{数学:['微積分','整数']}},
               scores: [
                 {{id:'past',name:'テスト大学 2025年度',kind:'過去問',date:'2026-11-01',subject:'数学',
                   score:8,max:40,scoreComplete:true,questions:[
@@ -75,8 +75,8 @@ with sync_playwright() as playwright:
         picker.get_by_label("整数", exact=True).check()
         matches = page.locator("#paperMatchesTable tbody tr")
         assert matches.count() == 2
-        assert matches.nth(0).locator("td").all_text_contents() == ["2025", "1", "C", "**°", "0点", "18m"]
-        assert matches.nth(1).locator("td").all_text_contents() == ["1999", "1", "—", "—", "—", "—"]
+        assert matches.nth(0).locator("td").all_text_contents() == ["2025", "1", "C", "**°", "0点", "18m", "✎"]
+        assert matches.nth(1).locator("td").all_text_contents() == ["1999", "1", "—", "—", "—", "—", "✎"]
         assert "paper-solved" in matches.nth(1).get_attribute("class")
         color_of = "e => getComputedStyle(e).backgroundColor"
         assert matches.nth(0).evaluate(color_of) == cell.evaluate(color_of)
@@ -146,8 +146,8 @@ with sync_playwright() as playwright:
         ]
         topic_index = page.locator("#paperTopicIndex")
         topic_index.locator(":scope > summary").click()
-        topic_index.get_by_text("整数（1問）", exact=True).click()
-        topic_index.get_by_text("微積分（1問）", exact=False).click()
+        topic_index.get_by_text("整数（1問 · 正解 1 · 要復習 0）", exact=True).click()
+        topic_index.get_by_text("微積分（1問 · 正解 1 · 要復習 0）", exact=False).click()
         integer_rows = topic_index.get_by_role("table", name="整数の問題").locator("tbody tr")
         calculus_rows = topic_index.get_by_role("table", name="微積分の問題").locator("tbody tr")
         assert integer_rows.first.locator("td").first.inner_text() == "1999"
