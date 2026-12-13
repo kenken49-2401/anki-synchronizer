@@ -126,8 +126,7 @@ function privateDecode(value) {
   return data;
 }
 export async function readPrivateStudy(token, fetchImpl=fetch) {
-  await verifyPrivate(token,fetchImpl);
-  await verifyLegacyUnchanged(token,fetchImpl);
+  await Promise.all([verifyPrivate(token,fetchImpl), verifyLegacyUnchanged(token,fetchImpl)]);
   const r=await fetchImpl(file+'?ref=main',{headers:privateHeaders(token),cache:'no-store',redirect:'error'});
   if (!r.ok) throw Error('学習データを読み込めません（HTTP '+r.status+'）。');
   const body=await r.json();
@@ -143,14 +142,15 @@ export async function readPrivateStudyBlob(token, sha, fetchImpl=fetch) {
   if (body.sha!==sha||body.encoding!=='base64') throw Error('以前の同期データを確認できません。');
   return privateDecode(body.content);
 }
-export async function writePrivateStudy(token,data,sha,fetchImpl=fetch) {
+export async function writePrivateStudy(token,data,sha,fetchImpl=fetch,connected=()=>true) {
   if (!privateValid(data)||!/^[a-f0-9]{40}$/.test(sha||'')) throw Error('保存前に最新の学習データを読み込んでください。');
   const bytes=new TextEncoder().encode(JSON.stringify(data));
   if (bytes.length>900000) throw Error('学習データが大きすぎます。');
   let raw=''; for(let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
-  await verifyPrivate(token,fetchImpl);
-  await verifyLegacyUnchanged(token,fetchImpl);
+  await Promise.all([verifyPrivate(token,fetchImpl), verifyLegacyUnchanged(token,fetchImpl)]);
+  if (!connected()) throw Error('接続が変更されたため同期を中止しました。');
   const r=await fetchImpl(file,{method:'PUT',headers:{...privateHeaders(token),'Content-Type':'application/json'},redirect:'error',body:JSON.stringify({message:'Update Study Atlas data',branch:'main',sha,content:btoa(raw)})});
+  if (r.status===409) throw Object.assign(Error('保存先が更新されました（HTTP 409）。再読み込みしてください。'), {status:409});
   if (!r.ok) throw Error('学習データを保存できません（HTTP '+r.status+'）。再読み込みしてください。');
   const result=await r.json(); if(!/^[a-f0-9]{40}$/.test(result.content?.sha||'')) throw Error('保存結果を確認できません。');
   return result.content.sha;
