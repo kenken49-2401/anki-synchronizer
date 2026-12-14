@@ -262,6 +262,9 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
 #paperTopicIndex .paper-topic-counts { font-size:.86em; font-weight:500; }
 #paperTopicLists h3 { margin:14px 0 5px; }
 #paperTopicLists details { border-top:1px solid var(--line); padding:7px 0; }
+#paperTopicLists .paper-topic-complete > summary { background:#e2f2e6; color:#274c35; border-radius:6px; padding:4px 6px; }
+:root[data-theme="dark"] #paperTopicLists .paper-topic-complete > summary { background:#234331; color:#d1efda; }
+#paperResultReference { font-size:.9em; margin:4px 0 10px; }
 #paperTopicLists .table-wrap { margin:5px 0; }
 #paperTopicLists th, #paperTopicLists td { padding:6px clamp(4px,1vw,12px); }
 .paper-match-legend { display:flex; flex-wrap:wrap; gap:5px 12px; margin:5px 0; font-size:12px; }
@@ -519,7 +522,7 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
 </div><div class="score-panel" role="tabpanel" id="score-panel-exam" aria-labelledby="score-tab-exam" hidden><h3>模試・過去問ごとの結果</h3><label>試験・演習を選択<select id="examSelect"></select></label><label id="commonBenchmarkCategoryField" hidden>平均の参照先<select id="commonBenchmarkCategory"><option value="0">理科一類</option><option value="1">理科二類</option><option value="2">理科三類</option></select></label><p class="muted">化学の授業内演習は、二次試験の模試と共通テストは、入力済みの科目から確認できます。化学の授業内演習もここで確認できます。— は未入力です。</p><div id="examResults"></div><h3>合計点の推移</h3><p class="muted">選択中の試験形式の全教科の得点がそろった試験を表示します。自己採点は含めません。棒の色は教科、背景色は合計の目標点を表します。棒の上部をタップすると内訳を確認できます。</p><canvas id="totalScoreChart" aria-label="試験ごとの合計点と教科別内訳"></canvas><div id="totalScoreLegend" class="study-legend" aria-label="教科の色"></div><p id="totalGoalLegend" class="study-legend"></p><p class="muted"><a href="#goals">目標点を設定する →</a></p>
 </div><div class="score-panel" role="tabpanel" id="score-panel-question" aria-labelledby="score-tab-question" hidden><h3>大問別の推移</h3><div class="question-trend-controls"><label>教科を選択<select id="questionTrendSubject"></select></label><label>大問を選択<select id="questionTrendPart"></select></label><label>グラフの表示<select id="questionTrendMetric"><option value="rate">得点率（%）</option><option value="points">点数</option></select></label></div><p class="muted">同じ項目名の記録を日付順に表示します。配点が違う場合は得点率で比較できます。英語のA・B、化学のⅠ・Ⅱはそれぞれ別の項目です。共通テストは保存済みの区分・合計を表示します。</p><p class="muted">● 実線：得点　◇ 破線：自己採点。横軸は日付の間隔を反映し、同日は同じ位置に表示します。点をタップすると詳細を確認でき、重なった点はまとめて表示します。未入力は —、0点は0と表示します。日付未設定の記録は表だけに表示し、配点不明の記録は点数だけ表示します。</p><p id="questionTrendStatus" class="muted" role="status"></p><canvas id="questionTrendChart" aria-label="選択した教科・大問の得点率の推移"></canvas><div class="table-wrap"><table id="questionTrendTable"><caption>大問ごとの得点・自己採点の記録</caption></table></div>
 </div><div class="score-panel" role="tabpanel" id="score-panel-tag" aria-labelledby="score-tab-tag" hidden><h3>分野別の推移</h3><label>タグを選択<select id="tagSelect"></select></label><p class="muted">科目タグは科目全体、大問タグはその大問の得点率を表示します。</p><canvas id="tagChart" aria-label="タグごとの得点率の推移"></canvas><div class="table-wrap"><table id="tagTable"><caption>タグの記録</caption></table></div></div></section>
-<section id="goals" hidden data-exam-format="secondary"><div class="exam-format-switch" role="group" aria-label="目標設定の試験形式"><button type="button" class="secondary" data-exam-format-choice="secondary" aria-pressed="true">二次試験</button><button type="button" class="secondary" data-exam-format-choice="common" aria-pressed="false">共通テスト</button></div><div class="goals-section-heading"><span class="goals-kicker">SCORE GOALS</span><h2>目標設定</h2><p>教科ごとの目標を決めて、得点の伸びを振り返りましょう。</p></div><form id="goalsForm"><div class="goals-form-heading"><h3>教科ごとの目標点</h3><p>死守・目標・理想の3段階で設定できます。空欄は未設定です。</p></div><div class="goals-level-guide" aria-label="目標点の3段階"><span class="goal-level-floor">死守 <small>確保したい点数</small></span><span class="goal-level-target">目標 <small>目指す点数</small></span><span class="goal-level-ideal">理想 <small>さらに伸ばしたい点数</small></span></div><div id="goalSubjectInputs" class="goals-subject-grid"></div><p id="goalsScienceHint" class="goals-form-hint">理科は直接入力するか、物理・化学の両方を入力してください。両方ある場合は理科の入力値を合計に使います。</p><fieldset class="goals-total"><legend>合計の目標点 <small id="goalTotalMax">/ 440点</small></legend><div class="goals-level-inputs"><label class="goal-level goal-level-floor"><span>死守</span><input type="number" id="goalTotal-floor" name="合計-floor" min="0" max="440" step="any" placeholder="未設定" aria-label="合計 死守" aria-describedby="goalTotalNote-floor"><small id="goalTotalNote-floor"></small></label><label class="goal-level goal-level-target"><span>目標</span><input type="number" id="goalTotal-target" name="合計-target" min="0" max="440" step="any" placeholder="未設定" aria-label="合計 目標" aria-describedby="goalTotalNote-target"><small id="goalTotalNote-target"></small></label><label class="goal-level goal-level-ideal"><span>理想</span><input type="number" id="goalTotal-ideal" name="合計-ideal" min="0" max="440" step="any" placeholder="未設定" aria-label="合計 理想" aria-describedby="goalTotalNote-ideal"><small id="goalTotalNote-ideal"></small></label></div><p class="goals-form-hint">教科別の入力から自動計算します。合計を直接入力することもできます。入力した合計を消すと自動計算に戻ります。</p></fieldset><p class="goals-form-hint">点数は「死守 ≦ 目標 ≦ 理想」の順に入力してください。設定した目標は、教科別の推移のグラフにラインと背景色で表示します。</p><div class="goals-form-actions"><button type="submit">目標を保存</button><p id="goalsStatus" class="status" role="status"></p></div></form><p class="goals-save-note muted">変更は端末に保存され、GitHubに接続中は自動で同期されます。同期状態は画面上部で確認できます。</p></section><section id="paper" hidden><h2>過去問埋め</h2><p class="muted">大学・試験と科目を選び、年度別に大問の記録を確認できます。</p><p class="muted">すでにある年度はそのまま残ります。最大100年分を一度に追加できます。</p><p id="paperEditStatus" class="status" role="status"></p><form id="paperEditForm" hidden><p style="flex-basis:100%">年度の情報を編集中です。大問の状態はそのまま保持します。</p><label>大学・試験名<input name="exam" type="text" required maxlength="100"></label><label>科目<select name="subject"><option>国語</option><option>数学</option><option>英語</option><option>理科</option></select></label><label>年度<input name="year" type="number" min="1900" max="2100" required></label><button>変更を保存</button><button id="paperEditCancel" type="button" class="secondary">編集をキャンセル</button></form><h3>進捗表</h3><div class="paper-filters"><label>大学・試験<select id="paperExam"></select></label><label>科目<select id="paperSubject"></select></label><label>表示する年度<select id="paperYearRange"><option value="recent">1993年度以降</option><option value="all">1992年度以前も表示</option></select></label></div><div class="paper-filters paper-search" aria-label="問題の絞り込み"><label>タグ（すべて一致）<span id="paperFilterTags"></span></label><label id="paperFilterGroupField" hidden>タグの上位分類<select id="paperFilterGroup"></select></label><label>難易度<select id="paperFilterDifficulty"><option value="">すべて</option><option>A</option><option>B</option><option>C</option><option>D</option><option>D#</option></select></label><label>所要時間（分・以上）<input id="paperFilterMin" type="number" min="0" step="5" placeholder="下限なし"></label><label>所要時間（分・以下）<input id="paperFilterMax" type="number" min="0" step="5" placeholder="上限なし"></label><button type="button" id="paperFilterClear" class="secondary">条件をクリア</button></div><p id="paperFilterStatus" role="status"></p><p class="muted">条件に合わない問題は薄く表示します。難易度・所要時間が未登録の問題は、条件を指定すると薄くなります。目安の「#」は時間無制限で、分数を指定すると対象外になります。</p><p class="muted">問題の状態はセルの背景色で表示します。</p><p class="muted" id="paperSummary" role="status"></p><div id="paperStats" class="muted" aria-live="polite"></div><div id="paperMatches" hidden>
+<section id="goals" hidden data-exam-format="secondary"><div class="exam-format-switch" role="group" aria-label="目標設定の試験形式"><button type="button" class="secondary" data-exam-format-choice="secondary" aria-pressed="true">二次試験</button><button type="button" class="secondary" data-exam-format-choice="common" aria-pressed="false">共通テスト</button></div><div class="goals-section-heading"><span class="goals-kicker">SCORE GOALS</span><h2>目標設定</h2><p>教科ごとの目標を決めて、得点の伸びを振り返りましょう。</p></div><form id="goalsForm"><div class="goals-form-heading"><h3>教科ごとの目標点</h3><p>死守・目標・理想の3段階で設定できます。空欄は未設定です。</p></div><div class="goals-level-guide" aria-label="目標点の3段階"><span class="goal-level-floor">死守 <small>確保したい点数</small></span><span class="goal-level-target">目標 <small>目指す点数</small></span><span class="goal-level-ideal">理想 <small>さらに伸ばしたい点数</small></span></div><div id="goalSubjectInputs" class="goals-subject-grid"></div><p id="goalsScienceHint" class="goals-form-hint">理科は直接入力するか、物理・化学の両方を入力してください。両方ある場合は理科の入力値を合計に使います。</p><fieldset class="goals-total"><legend>合計の目標点 <small id="goalTotalMax">/ 440点</small></legend><div class="goals-level-inputs"><label class="goal-level goal-level-floor"><span>死守</span><input type="number" id="goalTotal-floor" name="合計-floor" min="0" max="440" step="any" placeholder="未設定" aria-label="合計 死守" aria-describedby="goalTotalNote-floor"><small id="goalTotalNote-floor"></small></label><label class="goal-level goal-level-target"><span>目標</span><input type="number" id="goalTotal-target" name="合計-target" min="0" max="440" step="any" placeholder="未設定" aria-label="合計 目標" aria-describedby="goalTotalNote-target"><small id="goalTotalNote-target"></small></label><label class="goal-level goal-level-ideal"><span>理想</span><input type="number" id="goalTotal-ideal" name="合計-ideal" min="0" max="440" step="any" placeholder="未設定" aria-label="合計 理想" aria-describedby="goalTotalNote-ideal"><small id="goalTotalNote-ideal"></small></label></div><p class="goals-form-hint">教科別の入力から自動計算します。合計を直接入力することもできます。入力した合計を消すと自動計算に戻ります。</p></fieldset><p class="goals-form-hint">点数は「死守 ≦ 目標 ≦ 理想」の順に入力してください。設定した目標は、教科別の推移のグラフにラインと背景色で表示します。</p><div class="goals-form-actions"><button type="submit">目標を保存</button><p id="goalsStatus" class="status" role="status"></p></div></form><p class="goals-save-note muted">変更は端末に保存され、GitHubに接続中は自動で同期されます。同期状態は画面上部で確認できます。</p></section><section id="paper" hidden><h2>過去問埋め</h2><p class="muted">大学・試験と科目を選び、年度別に大問の記録を確認できます。</p><p class="muted">すでにある年度はそのまま残ります。最大100年分を一度に追加できます。</p><p id="paperEditStatus" class="status" role="status"></p><form id="paperEditForm" hidden><p style="flex-basis:100%">年度の情報を編集中です。大問の状態はそのまま保持します。</p><label>大学・試験名<input name="exam" type="text" required maxlength="100"></label><label>科目<select name="subject"><option>国語</option><option>数学</option><option>英語</option><option>理科</option></select></label><label>年度<input name="year" type="number" min="1900" max="2100" required></label><button>変更を保存</button><button id="paperEditCancel" type="button" class="secondary">編集をキャンセル</button></form><h3>進捗表</h3><div class="paper-filters"><label>大学・試験<select id="paperExam"></select></label><label>科目<select id="paperSubject"></select></label><label>表示する年度<select id="paperYearRange"><option value="recent">1993年度以降</option><option value="all" selected>1992年度以前も表示</option></select></label></div><div class="paper-filters paper-search" aria-label="問題の絞り込み"><label>タグ（すべて一致）<span id="paperFilterTags"></span></label><label id="paperFilterGroupField" hidden>タグの上位分類<select id="paperFilterGroup"></select></label><label>難易度<select id="paperFilterDifficulty"><option value="">すべて</option><option>A</option><option>B</option><option>C</option><option>D</option><option>D#</option></select></label><label>所要時間（分・以上）<input id="paperFilterMin" type="number" min="0" step="5" placeholder="下限なし"></label><label>所要時間（分・以下）<input id="paperFilterMax" type="number" min="0" step="5" placeholder="上限なし"></label><button type="button" id="paperFilterClear" class="secondary">条件をクリア</button></div><p id="paperFilterStatus" role="status"></p><p class="muted">条件に合わない問題は薄く表示します。難易度・所要時間が未登録の問題は、条件を指定すると薄くなります。目安の「#」は時間無制限で、分数を指定すると対象外になります。</p><p class="muted">問題の状態はセルの背景色で表示します。</p><p class="muted" id="paperSummary" role="status"></p><div id="paperStats" class="muted" aria-live="polite"></div><div id="paperMatches" hidden>
   <h3>条件に合う問題</h3>
   <p id="paperMatchesCount" class="muted" role="status"></p>
   <p class="paper-match-legend muted"><span><i class="paper-match-key paper-solved" aria-hidden="true"></i>解いた</span><span><i class="paper-match-key paper-review" aria-hidden="true"></i>要復習</span><span><i class="paper-match-key" aria-hidden="true"></i>未着手</span></p>
@@ -558,6 +561,7 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
 <dialog id="paperResultDialog" aria-labelledby="paperResultTitle">
   <h3 id="paperResultTitle">問題の記録を編集</h3>
   <p id="paperResultQuestion" class="muted"></p>
+  <p id="paperResultReference" class="muted" hidden></p>
   <form id="paperResultForm">
     <label>所要時間（分）<input name="minutes" type="number" min="1" step="1" inputmode="numeric"></label>
     <label>点数<input name="score" type="number" min="0" step="any" inputmode="decimal"></label>
@@ -1444,7 +1448,12 @@ function openPaperResult(row,name,trigger){
     id:row.id,name,trigger,snapshot:JSON.stringify(row),
     tableId:trigger.closest('table')?.id,topicKey:trigger.closest('details[data-key]')?.dataset.key
   };
-  $('#paperResultQuestion').textContent=row.exam+' '+row.year+'年度 · '+row.subject+' '+name;
+  $('#paperResultQuestion').textContent=row.exam+' '+row.year+'年度 · '+paperQuestionLabel(row,name);
+  const sourceLine=$('#paperResultReference'),guide=paperReferenceFor(row,name);
+  const ratingSource=paperHttpsUrl(guide?.sourceUrl);
+  sourceLine.hidden=!ratingSource;
+  sourceLine.replaceChildren();
+  if(ratingSource)sourceLine.append(paperProblemLink(ratingSource,'難易度・目安時間の出典 ↗',guide.sourceLabel||'難易度・目安時間の出典','paper-question-link'));
   paperResultForm.elements.minutes.value=result?.minutes??'';
   paperResultForm.elements.score.value=result?.score??'';
   $('#paperComment').value=paperComment(row,name);
@@ -1607,9 +1616,6 @@ function paperResultEditButton(paperId,year,name,state,source){
 }
 
 let paperFilterTags=[];let paperFilterContext='';
-function countsTowardsPaperProgress(subject,year){
-  return subject!=='数学'||year>=2000;
-}
 function renderPaperGroupFilter(categories){
   const select=$('#paperFilterGroup'),previous=select.value;
   const all=el('option','すべて');
@@ -1699,8 +1705,12 @@ function paperTodaiShotoshaPdf(subject,year){
   return 'https://shotosha.com/medical-school/wp-content/uploads/sites/4/'+folder+'/東京大学医学部_前期_'+subject+'過去問（'+year+'年度）.pdf';
 }
 function paperProblemSource(row,question){
-  if(row.exam!=='東京大学 前期')return null;
   const year=Number(row.year);
+  if(isTodaiLateMath(row)){
+    const url=paperHttpsUrl(row.problemLinksByQuestion?.[question]);
+    return url?{url,label:year+'年度 東京大学 後期 '+paperQuestionLabel(row,question)+'の問題を開く'}:null;
+  }
+  if(row.exam!=='東京大学 前期')return null;
   if(!Number.isInteger(year))return null;
   const category=categoryFor(row.subject,question);
   const label=year+'年度 東京大学 前期 '+category+' '+question.replace(/^(物理|化学)/,'');
@@ -1756,14 +1766,15 @@ function paperProblemLink(url,label,description,className){
   return link;
 }
 function renderPaperQuestionList(table,questions){
-  const rows=questions.map(({paperId,year,question,state,difficulty,expectedMinutes,score,minutes,problemUrl,problemLabel})=>{
+  const rows=questions.map(({paperId,year,question,questionLabel,state,difficulty,expectedMinutes,score,minutes,problemUrl,problemLabel})=>{
     const guide=paperGuideTime(expectedMinutes);
     const duration=el('span',guide.label||'—','paper-match-time');
     if(guide.title){
       duration.title=guide.title;
       duration.setAttribute('aria-label',guide.title);
     }
-    const problem=problemUrl?paperProblemLink(problemUrl,question+' ↗',problemLabel,'paper-question-link'):question;
+    const label=questionLabel||question;
+    const problem=problemUrl?paperProblemLink(problemUrl,label+' ↗',problemLabel,'paper-question-link'):label;
     return [year,problem,difficulty||'—',duration,score===''?'—':score+'点',minutes===''?'—':minutes+'m',
       paperResultEditButton(paperId,year,question,state)];
   });
@@ -1818,7 +1829,9 @@ function renderPaperTopicIndex(){
         const details=el('details',''),summary=el('summary',tag);
         const correct=questions.filter(question=>question.state==='done').length;
         const review=questions.filter(question=>question.state==='review').length;
-        summary.append(el('span','（'+questions.length+'問 · 正解 '+correct+' · 要復習 '+review+'）','paper-topic-counts'));
+        const completed=category==='数学'&&questions.length>0&&correct===questions.length;
+        details.classList.toggle('paper-topic-complete',completed);
+        summary.append(el('span','（'+questions.length+'問 · 正解 '+correct+' · 要復習 '+review+(completed?' · 完了':'')+'）','paper-topic-counts'));
         const wrap=el('div','','table-wrap');
         details.dataset.key=key;
         details.append(summary,wrap);
@@ -1844,15 +1857,14 @@ paperTopicIndex.addEventListener('toggle',()=>{
 });
 function renderPaperStats(){
  const subject=$('#paperSubject').value;
- const cells=[...document.querySelectorAll('#paperTable td.paper-cell')].filter(cell=>countsTowardsPaperProgress(subject,Number(cell.dataset.year)));
+ const cells=[...document.querySelectorAll('#paperTable td.paper-cell')];
  const target=$('#paperStats');if(!target)return;target.replaceChildren();if(!cells.length)return;
  const solved=c=>['done','review'].includes(c.dataset.state),format=(label,list)=>{const n=list.filter(solved).length;return label+' '+n+'/'+list.length+'問（'+(list.length?Math.round(n/list.length*100):0)+'%）'};
- target.append(el('p',format(subject==='数学'?'全体（2000年度以降）':'全体',cells)+' ※要復習も解いた問題に含みます'));
+ target.append(el('p',format('表示年度の全体',cells)+' ※要復習も解いた問題に含みます'));
  if($('#paperSubject').value==='数学'){
   const section=el('section','','difficulty-stats');section.append(el('h3','難易度別の進捗'));const grid=el('div','','difficulty-stats-grid');
   const levels=['A','B','C','D'];
-  if(cells.some(cell=>cell.dataset.difficulty==='D#'))levels.push('D#');
-  for(const d of levels){const list=cells.filter(c=>c.dataset.difficulty===d),n=list.filter(solved).length,card=el('div','','difficulty-stat'),badge=el('span',d,'difficulty-badge difficulty-'+d[0]);card.append(badge,el('strong',list.length?Math.round(n/list.length*100)+'%':'—'),el('small',n+' / '+list.length+'問 解いた'));grid.append(card)}section.append(grid);target.append(section);
+  for(const d of levels){const list=cells.filter(c=>c.dataset.difficulty===d||(d==='D'&&c.dataset.difficulty==='D#')),n=list.filter(solved).length,card=el('div','','difficulty-stat'),badge=el('span',d,'difficulty-badge difficulty-'+d[0]);card.append(badge,el('strong',list.length?Math.round(n/list.length*100)+'%':'—'),el('small',n+' / '+list.length+'問 解いた'));grid.append(card)}section.append(grid);target.append(section);
  }
  if(paperFilterTags.length)target.append(el('p','タグ別： '+paperFilterTags.map(tag=>format(tag,cells.filter(c=>JSON.parse(c.dataset.tags||'[]').includes(tag)))).join('　')));
 }
@@ -1886,11 +1898,32 @@ function paperQuestionColumns(subject){
   if(subject==='理科')return ['物理1','物理2','物理3','化学1','化学2','化学3'];
   return (presets[subject]||[]).map(([name])=>name);
 }
+function isTodaiLateMath(row){return row.exam==='東京大学 後期'&&row.subject==='数学'}
+function paperRowColumns(row){
+  return isTodaiLateMath(row)?(row.year>=2008?['1','2']:['1','2','3']):paperQuestionColumns(row.subject);
+}
+function paperQuestionLabel(row,name){
+  if(!isTodaiLateMath(row))return row.subject+' '+name;
+  return (row.year>=2008?'総合科目Ⅱ':'数学')+' 第'+name+'問';
+}
+function paperHttpsUrl(value){
+  if(typeof value!=='string'||value.length>3000)return '';
+  try{
+    const url=new URL(value);
+    return url.protocol==='https:'&&!url.username&&!url.password?url.href:'';
+  }catch{return ''}
+}
+function paperReferenceFor(row,name){
+  if(isTodaiLateMath(row))return row.referenceByQuestion?.[name]??null;
+  if(row.subject==='理科')return data.scienceReference?.[String(row.year)]?.[name]??null;
+  if(row.subject==='数学'&&row.exam==='東京大学 前期'&&/^[1-6]$/.test(name))return data.mathReference?.[String(row.year)]?.[Number(name)-1]??null;
+  return null;
+}
 function effectivePaperState(row,name,linked){
   const score=row.resultsByQuestion?.[name]?.score??linked?.score;
   if(Number.isFinite(score))return score>=15?'done':'review';
   if(Object.hasOwn(row.statuses||{},name))return row.statuses[name];
-  if(row.subject==='数学')return data.mathReference?.[String(row.year)]?.[Number(name)-1]?.status||'new';
+  if(row.subject==='数学')return paperReferenceFor(row,name)?.status||'new';
   if(row.subject==='理科'&&data.scienceReference?.[String(row.year)]?.[name]?.score!=null)return 'done';
   return 'new';
 }
@@ -1907,29 +1940,34 @@ function renderPapers(){
  const emptyMessage=subjectEntries.length?'1993年度以降の記録がありません。1992年度以前も表示すると確認できます。':'登録済みの年度はありません。';
  const savedTags=[...new Set(entries.filter(row=>!highlightedPaperYears.has(Number(row.year))).flatMap(row=>Object.values(row.tagsByQuestion||{}).flat()).filter(x=>typeof x==='string'))],categories=subject.value==='理科'?['物理','化学']:subject.value?[subject.value]:[],filterPicker=makeTagPicker(categories,[...new Set([...paperFilterTags,...savedTags])]);for(const checkbox of filterPicker.querySelectorAll('input'))checkbox.checked=paperFilterTags.includes(checkbox.value);const updateFilterSummary=()=>{filterPicker.querySelector('summary').textContent=paperFilterTags.length?paperFilterTags.join('・'):'タグを選択'};updateFilterSummary();filterPicker.addEventListener('change',()=>{paperFilterTags=readPicker(filterPicker);updateFilterSummary();applyPaperFilters()});$('#paperFilterTags').replaceChildren(filterPicker);
  renderPaperGroupFilter(categories);
- const cols=paperQuestionColumns(subject.value);for(const row of entries)for(const name of [...Object.keys(row.statuses||{}),...Object.keys(row.tagsByQuestion||{}),...Object.keys(row.resultsByQuestion||{}),...Object.keys(row.commentsByQuestion||{})])if(!cols.includes(name))cols.push(name);const table=$('#paperTable');
+ const lateMath=exam.value==='東京大学 後期'&&subject.value==='数学';
+ const cols=lateMath?(entries.some(row=>row.year<2008)?['1','2','3']:['1','2']):paperQuestionColumns(subject.value);
+ if(!lateMath)for(const row of entries)for(const name of [...Object.keys(row.statuses||{}),...Object.keys(row.tagsByQuestion||{}),...Object.keys(row.resultsByQuestion||{}),...Object.keys(row.commentsByQuestion||{})])if(!cols.includes(name))cols.push(name);
+ const table=$('#paperTable');
  table.style.setProperty('--paper-question-count',Math.max(1,cols.length));
  const head=el('thead',''),h=el('tr','');for(const t of ['年度',...cols]){const cell=el('th',t);cell.scope='col';h.append(cell)}head.append(h);
  const body=el('tbody','');let done=0,review=0,total=0;
  for(const row of entries){const record=paperScoreRecord(row,data.scores),tr=el('tr',''),year=el('th',String(row.year));year.scope='row';
  const hideTags=highlightedPaperYears.has(Number(row.year));
  year.classList.toggle('paper-year-highlight',hideTags);
+ if(lateMath&&row.year>=2008)year.append(el('small',' 総合科目Ⅱ','muted'));
  tr.append(year);
+ const rowCols=paperRowColumns(row);
  for(const name of cols){
+ if(lateMath&&!rowCols.includes(name)){tr.append(el('td','—','muted'));continue}
  const td=el('td','','paper-cell');
- const linked=paperScoreQuestion(record,name,paperQuestionColumns(row.subject));
+ const linked=paperScoreQuestion(record,name,rowCols);
  const state=effectivePaperState(row,name,linked);
  td.classList.toggle('paper-solved',state==='done');
  td.classList.toggle('paper-review',state==='review');
- if(countsTowardsPaperProgress(subject.value,row.year)){
-   total++;
-   if(state==='done')done++;
-   if(state==='review')review++;
- }
+ total++;
+ if(state==='done')done++;
+ if(state==='review')review++;
  td.dataset.state=state;
  td.dataset.year=String(row.year);
  td.dataset.paperId=row.id;
  td.dataset.question=name;
+ if(lateMath&&row.year>=2008)td.dataset.questionLabel=paperQuestionLabel(row,name);
  td.dataset.tagCategory=categoryFor(subject.value,name);
  const problem=paperProblemSource(row,name);
  if(problem){
@@ -1938,10 +1976,7 @@ function renderPapers(){
    td.dataset.problemLabel=problem.label;
    td.append(paperProblemLink(problem.url,'↗',problem.label,'paper-link-cover'));
  }
- const mathIndex=Number(name)-1;
- const mathReference=subject.value==='数学'&&Number.isInteger(mathIndex)&&mathIndex>=0&&mathIndex<6
-   ?data.mathReference?.[String(row.year)]?.[mathIndex]:null;
- const reference=subject.value==='理科'?data.scienceReference?.[String(row.year)]?.[name]:mathReference;
+ const reference=paperReferenceFor(row,name);
  const {difficulty:filterDifficulty,expectedMinutes:filterTime}=paperMathGuide(row,name,linked,reference);
  const recorded=paperRecordedResult(row,name,linked);
  td.dataset.score=Number.isFinite(recorded.score)?String(recorded.score):'';
@@ -1961,8 +1996,8 @@ function renderPapers(){
  body.append(tr)}
  if(!entries.length){const tr=el('tr',''),td=el('td',emptyMessage);td.colSpan=cols.length+1;tr.append(td);body.append(tr)}table.replaceChildren(head,body);applyPaperFilters();
  if(paperTopicIndex.open)renderPaperTopicIndex();
- $('#paperReference').textContent=subject.value==='数学'?'※は「数学(前期)」の参考値です。大学・試験名は自動では照合しません。時間は別の取組の記録の場合があります。':subject.value==='理科'?'※は「理科過去問」シートの年度別参考値です。大学・試験名は自動では照合しません。':'';
- $('#paperSummary').textContent=total?(subject.value==='数学'?'2000年度以降 · ':'')+'全'+total+'問 · 解いた '+done+'問 · 要復習 '+review+'問 · 未着手 '+(total-done-review)+'問':entries.length&&subject.value==='数学'?'2000年度以降の集計対象がありません。':emptyMessage;
+ $('#paperReference').textContent=lateMath?'1990〜2007年度は数学、2008〜2015年度は総合科目Ⅱです。難易度・目安時間は出典を確認できた場合のみ表示します。':subject.value==='数学'&&exam.value==='東京大学 前期'?'※は「数学(前期)」の参考値です。時間は別の取組の記録の場合があります。':subject.value==='理科'?'※は「理科過去問」シートの年度別参考値です。大学・試験名は自動では照合しません。':'';
+ $('#paperSummary').textContent=total?'全'+total+'問 · 解いた '+done+'問 · 要復習 '+review+'問 · 未着手 '+(total-done-review)+'問':emptyMessage;
 }
 $('#paperExam').onchange=()=>{ $('#paperSubject').replaceChildren();renderPapers() };
 $('#paperSubject').onchange=renderPapers;
