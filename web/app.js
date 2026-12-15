@@ -88,6 +88,50 @@ const views = {
   insights: "学習の記録",
   settings: "接続・設定",
 };
+
+// Like the integrated quiz, overlap the first encrypted download with unlocking.
+// Never reuse this package for an explicit refresh.
+function snapshotPrefetch(fetcher = fetchPackage, now = Date.now) {
+  const ttl = 5 * 60_000;
+  let entry;
+  const discard = () => {
+    const stale = entry;
+    entry = null;
+    if (stale) {
+      clearTimeout(stale.timer);
+      stale.controller.abort();
+    }
+  };
+  function start() {
+    if (entry) return;
+    const controller = new AbortController();
+    const candidate = { controller, until: now() + ttl };
+    entry = candidate;
+    candidate.timer = setTimeout(discard, ttl);
+    candidate.task = fetcher(undefined, undefined, {
+      signal: controller.signal, priority: "low",
+    }).catch(() => null);
+  }
+  async function take() {
+    if (entry && now() >= entry.until) discard();
+    const candidate = entry;
+    if (candidate) {
+      try {
+        const data = await candidate.task;
+        if (data) return data;
+        if (candidate.controller.signal.aborted) throw new Error("初回読み込みを中止しました。");
+      } finally {
+        if (entry === candidate) entry = null;
+        clearTimeout(candidate.timer);
+      }
+    }
+    return fetcher();
+  }
+  return { start, take, discard };
+}
+
+const initialSnapshot = snapshotPrefetch();
+
 const quizEmbed = new URLSearchParams(location.search).get("embed") === "quiz";
 if (quizEmbed) document.documentElement.classList.add("quiz-embed");
 const sessionChannel = typeof BroadcastChannel === "function" ?
@@ -591,7 +635,7 @@ function login(message = "") {
       const password = $("#password").value;
       $("#password").value = "";
       const key = await importPassword(password);
-      const snapshot = await decryptPackage(await fetchPackage(), key);
+      const snapshot = await decryptPackage(await initialSnapshot.take(), key);
       const urls = await createMediaURLs(snapshot, key);
       revokeMediaURLs(state.mediaURLs);
       state.mediaURLs = urls;
@@ -1377,13 +1421,14 @@ window.addEventListener("hashchange", () => {
 });
 if (state.demo) await refresh();
 else {
+  if (document.querySelector('meta[name="anki-atlas-setup"]')?.content !== "pending") initialSnapshot.start();
   state.busy = true;
   try {
     const key = await loadDeviceKey();
     if (!key) login();
     else {
       state.deviceRemembered = true;
-      const snapshot = await decryptPackage(await fetchPackage(), key);
+      const snapshot = await decryptPackage(await initialSnapshot.take(), key);
       const urls = await createMediaURLs(snapshot, key);
       state.masterKey = key;
       try { state.hiddenReviews = await loadHiddenReviews(key); } catch { state.hiddenReviews = new Map(); }
@@ -1446,7 +1491,7 @@ sessionChannel?.addEventListener("message", (event) => {
   state.deviceRemembered = false;
   login();
 });
-window.addEventListener("pagehide", lockSession);
+window.addEventListener("pagehide", () => { initialSnapshot.discard(); lockSession(); });
 window.addEventListener("beforeunload", (event) => {
   if (
     state.tagBusy ||
