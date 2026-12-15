@@ -34,6 +34,17 @@ export async function configureReviewToken(key, token) {
   }
   if (!response.ok || (await response.json()).login?.toLowerCase() !== TAG_REPOSITORY.split('/')[0].toLowerCase())
     throw new Error("リポジトリ所有者のGitHubトークンを確認してください。");
+  // A successful login alone does not establish repository Issues access.
+  try {
+    response = await fetch(API + "?per_page=1", {
+      headers: headers(token), redirect: "error", cache: "no-store",
+    });
+  } catch {
+    throw new Error("リポジトリのIssueへの接続を確認できません。通信状態を確認してください。");
+  }
+  if (!response.ok)
+    throw new Error("このトークンではリポジトリのIssueを読めません。対象リポジトリと権限を確認してください。");
+  // Read access does not establish Issues or Actions write permission.
   await locked(async () => { const data = await read(key); data.token = token; await save(key, data); });
 }
 export async function removeReviewToken(key) {
@@ -70,7 +81,7 @@ export async function loadReviewStatus(key) {
   return {
     configured: Boolean(data.token),
     pending: new Map(Object.entries(data.pending).map(([id, entry]) => [Number(id), entry.version])),
-    quizAttempts: new Set(Object.keys(data.quizAttempts ?? {})),
+    quizAttempts: new Set([...Object.keys(data.quizAttempts ?? {}), ...Object.keys(data.outbox ?? {})]),
   };
 }
 
@@ -80,6 +91,7 @@ export async function submitAutomaticReview(key, card, rating, { quizEventId, is
     if (!data.token) throw new Error("接続・設定で回答の自動送信を設定してください。");
     if (data.pending[id]?.version === card.review_version) throw new Error("このカードの回答は送信済みか確認待ちです。Ankiの履歴と更新を確認してください。");
     const quizKey = id + ":" + card.review_version;
+    if (data.outbox?.[quizKey]) throw new Error("このカード版の回答はすでに同期キューにあります。");
     if (quizEventId && data.quizAttempts?.[quizKey])
       throw new Error("このカード版はクイズから送信を試行済みです。Ankiの履歴と更新を確認してください。");
     const payload = {format: "anki-atlas-review", version: 1, request_id: quizEventId ?? crypto.randomUUID(), card_id: card.id, review_version: card.review_version, rating};
@@ -120,5 +132,101 @@ export async function submitAutomaticReview(key, card, rating, { quizEventId, is
       try { await save(key, data); } catch { return {hiddenSaved: false}; }
     }
     return {hiddenSaved: true};
+  });
+}
+
+// The encrypted store and Web Lock are shared by Quiz and Atlas on the same
+// origin. A revision is a one-shot operation even if two tabs assign different IDs.
+const revisionKey = (id, version) => String(id) + ":" + version;
+const uncertain = "送信結果が不明です。Ankiの履歴を確認してください。自動では再送しません。";
+const safeReject = new Set([400, 401, 403, 404, 422]);
+const publicEntry = ({body, ...entry}) => ({
+  ...entry,
+  status: entry.status === "sending" ? "unknown" : entry.status,
+  ...(entry.status === "sending" ? {message: uncertain} : {}),
+});
+
+const entriesIn = (d, scope) => Object.values(d.outbox ?? {}).filter(entry => !scope || entry.scope === scope);
+
+export async function loadQuizReviewOutbox(key, {scope} = {}) {
+  return locked(async () => {
+    const d = await read(key);
+    return {configured: Boolean(d.token), entries: entriesIn(d, scope).map(publicEntry)};
+  });
+}
+
+export async function enqueueQuizReview(key, card, rating, {quizEventId, isCurrent = () => true, scope = null} = {}) {
+  if (!Number.isSafeInteger(card?.id) || card.id <= 0 || !/^[a-f0-9]{64}$/.test(card.review_version ?? "") ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(quizEventId ?? "") ||
+      !["again","hard","good","easy"].includes(rating)) throw new Error("このカード版の回答を同期できません。");
+  return locked(async () => {
+    const d = await read(key);
+    if (!isCurrent()) throw new Error("クイズを開き直してください。");
+    const id = revisionKey(card.id, card.review_version);
+    const entries = (d.outbox ??= {});
+    if (entries[id]) return {...publicEntry(entries[id]), duplicate: true};
+    const prior = Object.values(entries).find(e => e.eventId === quizEventId);
+    if (prior) return {...publicEntry(prior), duplicate: true};
+    if (d.quizAttempts?.[id] || d.pending[card.id]?.version === card.review_version)
+      return {status: "unknown", duplicate: true, message: uncertain};
+    const encrypted = await encryptData({format:"anki-atlas-review",version:1, request_id:quizEventId,
+      card_id:card.id, review_version:card.review_version, rating}, key);
+    if (!isCurrent()) throw new Error("クイズを開き直してください。");
+    entries[id] = {cardId:card.id, version:card.review_version, eventId:quizEventId, rating,
+      status:"queued", scope, body:reviewRequest(JSON.stringify(encrypted)).body};
+    await save(key,d);
+    return publicEntry(entries[id]);
+  });
+}
+
+export async function flushQuizReviews(key, {isCurrent = () => true, cardVersions, scope} = {}) {
+  return locked(async () => {
+    const d = await read(key);
+    for (const entry of entriesIn(d, scope)) {
+      if (!isCurrent()) break;
+      if (entry.status === "sending") {
+        // Reload after a crash: the HTTP request might already have reached GitHub.
+        entry.status = "unknown"; entry.message = uncertain;
+        await save(key,d);
+      }
+      if (!["queued","blocked"].includes(entry.status)) continue;
+      if (!(cardVersions instanceof Map)) continue;
+      if (cardVersions.get(entry.cardId) !== entry.version) {
+        entry.status = "stale"; entry.message = "Anki側のカードが更新されたため、以前の回答は送信しません。";
+        await save(key,d);
+        continue;
+      }
+      if (d.pending[entry.cardId]?.version === entry.version) {
+        entry.status = "unknown"; entry.message = uncertain;
+        await save(key,d);
+        continue;
+      }
+      if (!d.token || navigator.onLine === false) break;
+      // The exact encrypted body survives reload and known (nonaccepted) retries.
+      entry.status = "sending"; delete entry.message;
+      await save(key,d);
+      if (!isCurrent() || navigator.onLine === false) {
+        entry.status = "queued"; await save(key,d); break;
+      }
+      try {
+        const r = await fetch(API,{method:"POST",headers:headers(d.token),redirect:"error",cache:"no-store",
+          body:JSON.stringify({title:REVIEW_TITLE,body:entry.body})});
+        if (r.status === 201) {
+          entry.status = "submitted";
+          d.pending[entry.cardId] = {version:entry.version,request_id:entry.eventId,
+            hide: entry.rating === "good" || entry.rating === "easy"};
+          (d.quizAttempts ??= {})[revisionKey(entry.cardId,entry.version)] = entry.eventId;
+        } else if (safeReject.has(r.status)) {
+          entry.status = "blocked"; entry.message = `GitHubに受理されませんでした（HTTP ${r.status}）。接続設定を確認してください。`;
+        } else {
+          entry.status = "unknown"; entry.message = uncertain;
+        }
+      } catch {
+        entry.status = "unknown"; entry.message = uncertain;
+      }
+      await save(key,d);
+      if (entry.status !== "submitted") break;
+    }
+    return {configured:Boolean(d.token), entries:entriesIn(d, scope).map(publicEntry)};
   });
 }

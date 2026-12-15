@@ -1,8 +1,8 @@
 import { deckTree, filterCards } from "./stats.mjs";
 import { decryptPackage, fetchPackage } from "./vault.mjs";
-import { loadReviewStatus, submitAutomaticReview } from "./review-auto.mjs";
+import { enqueueQuizReview, flushQuizReviews, loadQuizReviewOutbox, loadReviewStatus, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
-  MAX_SNAPSHOT_AGE, SEND_LIMIT, hasSides, importCards, quizHistory, quizRate, rankCards,
+  MAX_SNAPSHOT_AGE, SEND_LIMIT, activeCard, hasSides, importCards, quizHistory, quizRate, rankCards,
   recordAnswer, reviewCounts, reviewKey, updateQuiz, writebackCandidates,
 } from "./anki-quiz-state.mjs";
 
@@ -94,22 +94,61 @@ const timestamp = (ms) => new Date(ms).toLocaleString("ja-JP", { dateStyle: "med
 const description = (card) => `${card.deck} · ${card.front?.trim().slice(0, 64) || "図・書式付きカード"} · #${card.id}`;
 const sameSource = (a, b) => a.source.kind === b.source.kind && a.source.profile === b.source.profile;
 
-export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurrent, notify, mode = "all" }) {
+export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurrent, notify, mode = "all", autoSync = false, signal }) {
   if (!key) {
     root.replaceChildren(el("p", "Ankiクイズは閲覧パスワードでログインすると利用できます。"));
     return;
   }
   const progress = el("p", "クイズ履歴を復号しています…", "muted");
   progress.setAttribute("role", "status");
+  const syncStatus = el("p", "", "muted anki-quiz-grade-status");
+  syncStatus.setAttribute("role", "status");
   const practice = el("section", undefined, "panel anki-quiz-panel");
   const management = el("section", undefined, "panel anki-quiz-panel");
   const sync = el("section", undefined, "panel anki-quiz-panel");
-  root.replaceChildren(progress, ...(mode === "practice" ? [practice] : mode === "stats" ? [management, sync] : [practice, management, sync]));
+  root.replaceChildren(progress, ...(autoSync ? [syncStatus] : []), ...(mode === "practice" ? [practice] : mode === "stats" ? [management, sync] : [practice, management, sync]));
 
-  const live = () => root.isConnected && isCurrent();
+  const live = () => !signal?.aborted && root.isConnected && isCurrent();
   const counts = reviewCounts(snapshot);
   const cards = new Map(snapshot.cards.map((card) => [card.id, card]));
   const seen = new Set();
+  const writeable = autoSync && snapshot.source.kind === "ankiweb";
+  const scope = JSON.stringify([snapshot.source.kind, snapshot.source.profile]);
+  const cardVersions = writeable
+    ? new Map(snapshot.cards.filter(card => activeCard(card) && /^[a-f0-9]{64}$/.test(card.review_version ?? "")).map(card => [card.id, card.review_version]))
+    : null;
+  const freshVersions = () => {
+    const age = Date.now() - Date.parse(snapshot.synced_at);
+    return Number.isFinite(age) && age >= -5 * 60_000 && age <= MAX_SNAPSHOT_AGE ? cardVersions : null;
+  };
+  let draining = false;
+  const onlineListener = () => {
+    if (!live()) window.removeEventListener("online", onlineListener);
+    else void drain();
+  };
+  if (writeable) {
+    window.addEventListener("online", onlineListener);
+    signal?.addEventListener("abort", () => window.removeEventListener("online", onlineListener), {once: true});
+  }
+  function showQueue(queue) {
+    if (!live()) return;
+    const items = queue.entries ?? [];
+    const queued = items.filter(item => item.status === "queued" || item.status === "blocked").length;
+    const blocked = items.filter(item => item.status === "blocked" && item.message).at(-1);
+    const unknown = items.filter(item => item.status === "unknown").length;
+    const stale = items.filter(item => item.status === "stale").length;
+    const sent = items.filter(item => item.status === "submitted").length;
+    const parts = [
+      queued && (!queue.configured ? `送信待ち ${queued}件（成績の「Ankiへの送信設定」でトークンを設定）`
+        : !freshVersions() ? `送信待ち ${queued}件（Ankiデータを更新してください）` : `送信待ち ${queued}件`),
+      blocked?.message,
+      unknown && `送信結果未確認 ${unknown}件（自動で再送しません）`,
+      stale && `Anki側で更新されたため送信せず ${stale}件`,
+      sent && `Ankiへの送信受付 ${sent}件（定期同期で反映）`,
+    ].filter(Boolean);
+    syncStatus.textContent = parts.length ? parts.join(" · ") :
+      queue.configured ? "採点を確定したカードだけAnkiへ送ります。" : "採点を確定した回答はこの端末に保存します。Ankiへの送信にはトークンの設定が必要です。";
+  }
   const nodes = new Map();
   for (const node of deckTree(snapshot.cards)) {
     const parent = node.depth ? node.name.slice(0, node.name.lastIndexOf("::")) : null;
@@ -121,6 +160,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   let practiceDeck = null;
   let practiceSubdecks = true;
   let profile, history, selected, revealed = false, busy = false;
+  let draft = '', started = performance.now(), elapsed = 0, done = 0, right = 0;
   let logLimit = 25;
   let reportFilter = "all";
   let reportLimit = 25;
@@ -167,15 +207,23 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
   }
 
   function rankedForDeck() {
-    const scope = practiceDeck === null ? snapshot : {
+    const deckScope = practiceDeck === null ? snapshot : {
       ...snapshot, cards: filterCards(snapshot.cards, { decks: [practiceDeck], includeSubdecks: practiceSubdecks }),
     };
-    return rankCards(scope, profile, history, Date.now());
+    return rankCards(deckScope, profile, history, Date.now());
   }
 
   function selectNext() {
     selected = rankedForDeck().find(({ card }) => !seen.has(card.id));
     revealed = false;
+    draft = '';
+    started = performance.now();
+  }
+
+  function resetRound() {
+    seen.clear();
+    elapsed = done = right = 0;
+    selectNext();
   }
 
   function renderPractice() {
@@ -184,15 +232,21 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
       if (busy || !live() || (name === practiceDeck && includeSubdecks === practiceSubdecks)) return;
       practiceDeck = name;
       practiceSubdecks = includeSubdecks;
-      seen.clear();
-      selectNext();
+      resetRound();
       render();
     });
-    practice.replaceChildren(title, picker);
+    const total = Math.max(rankedForDeck().length, seen.size);
+    const bar = el("progress");
+    bar.max = Math.max(1, total);
+    bar.value = seen.size;
+    bar.setAttribute("aria-label", "演習進捗");
+    practice.replaceChildren(title, picker,
+      ...(writeable ? [el("p", "正解・不正解を確定したカードだけAnkiに送ります。答えを見る・スキップでは送信しません。", "muted")] : []), bar,
+      el("p", `進捗 ${seen.size} / ${total} · 今回の正答率 ${done ? rateText({correct: right, total: done}) : "未採点"} · 解答時間 ${Math.floor(elapsed / 1000)}秒`, "muted"));
     if (!selected) {
       if (rankedForDeck().length) {
         practice.append(el("p", "この一巡の出題が終わりました。"),
-          action("もう一巡する", () => { seen.clear(); selectNext(); render(); }, true));
+          action("もう一巡する", () => { resetRound(); render(); }, true));
       } else {
         practice.append(el("p", "現在出題できるカードがありません。"));
       }
@@ -200,10 +254,16 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
     }
     const { card, reason } = selected;
     const rate = quizRate(profile, card.id, history.byCard.get(card.id) ?? []);
-    practice.append(
-      el("p", `${card.deck} · #${card.id} · ${reason}`, "muted"),
+    const heading = el("div");
+    Object.assign(heading.style, {display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem"});
+    const anki = counts.get(card.id);
+    const ratio = anki?.total ? anki.correct / anki.total : null;
+    const badge = el("span", `Anki ${rateText(anki)}`);
+    Object.assign(badge.style, {padding: "0.25rem 0.5rem", borderRadius: "0.5rem", color: "#172033",
+      backgroundColor: ratio === null ? "#e2e8f0" : ratio >= .7 ? "#cce9df" : "#f6dfcc"});
+    heading.append(el("span", `${card.deck} · #${card.id} · ${reason}`, "muted"), badge);
+    practice.append(heading,
       el("p", `クイズ正答率${rate.initial ? "（初期値・初回取り込み時のAnki）" : ""} ${rateText(rate)}`),
-      el("p", `Anki正答率（最新の読み込み） ${rateText(counts.get(card.id))}`),
     );
 
     const faces = el("div", undefined, "anki-quiz-card");
@@ -213,6 +273,18 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
     showContentNotes(faces, front);
     practice.append(faces);
     const buttons = el("div", undefined, "anki-quiz-actions");
+    const form = el("form");
+    const label = el("label", "自分の解答（任意）");
+    const input = el("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.style.fontSize = "16px";
+    input.value = draft;
+    input.readOnly = revealed;
+    input.addEventListener("input", () => { draft = input.value; });
+    label.append(input);
+    form.append(label);
+    faces.append(form);
     if (revealed) {
       const back = el("div", undefined, "anki-quiz-side");
       back.innerHTML = cardHTML(card, "back");
@@ -220,12 +292,15 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
       showContentNotes(faces, back);
       buttons.append(action("正解", () => grade(card, true), true), action("不正解", () => grade(card, false)));
     } else {
-      buttons.append(action("答えを見る", () => {
+      function reveal() {
+        draft = input.value;
         revealed = true;
         renderPractice();
-        buttonsFirstFocus();
+        practice.querySelector(".anki-quiz-actions button")?.focus({preventScroll: true});
         bindMedia();
-      }, true));
+      }
+      form.addEventListener("submit", event => { event.preventDefault(); reveal(); });
+      buttons.append(action("答えを見る", reveal, true));
     }
     buttons.append(
       action("次のカード", () => { seen.add(card.id); selectNext(); render(); buttonsFirstFocus(); }),
@@ -245,17 +320,71 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
     practice.querySelector("button")?.focus({ preventScroll: true });
   }
 
+  // A confirmed grade is saved before any request. If the tab closes before
+  // outbox persistence, its explicit intent is recovered from encrypted history.
+  async function drain() {
+    if (!writeable || !live() || draining || !profile) return;
+    draining = true;
+    try {
+      let durable = await loadQuizReviewOutbox(key, {scope});
+      if (!live()) return;
+      showQueue(durable);
+      const seenEvents = new Set((durable.entries ?? []).map(item => item.eventId));
+      const persisted = new Set();
+      for (const event of quizHistory(profile).events) {
+        if (!event.syncRequested) continue;
+        if (!live()) break;
+        if (seenEvents.has(event.id)) { persisted.add(event.id); continue; }
+        const card = cards.get(event.cardId);
+        // The saved revision, not the latest revision, is part of the intent.
+        // If the snapshot changed, retain the answer and do not submit it.
+        if (!card || !activeCard(card) || card.review_version !== event.reviewVersion) continue;
+        await enqueueQuizReview(key, card, event.correct ? "good" : "again", {quizEventId: event.id, isCurrent: live, scope});
+        persisted.add(event.id);
+      }
+      if (persisted.size && live()) {
+        await withProfile(snapshot, counts, (data) => {
+          let changed = false;
+          for (const id of persisted) if (data.events[id]?.syncRequested) {
+            delete data.events[id].syncRequested;
+            changed = true;
+          }
+          return changed;
+        });
+      }
+      if (!live()) return;
+      durable = freshVersions()
+        ? await flushQuizReviews(key, {isCurrent: live, scope, cardVersions: freshVersions()})
+        : await loadQuizReviewOutbox(key, {scope});
+      showQueue(durable);
+    } catch {
+      if (live()) syncStatus.textContent = "Ankiに送れませんでした。回答は保存済みです。設定や通信を確認してください。";
+    } finally {
+      draining = false;
+      if (profile && live() && queuedDrain) { queuedDrain = false; void drain(); }
+    }
+  }
+  let queuedDrain = false;
+  function gradeDrain() {
+    if (draining) queuedDrain = true;
+    else void drain();
+  }
   async function grade(card, correct) {
     const event = { id: crypto.randomUUID(), cardId: card.id, reviewVersion: card.review_version ?? null,
-      answeredAt: Date.now(), correct };
+      answeredAt: Date.now(), correct, elapsedMs: Math.max(0, Math.round(performance.now() - started)),
+      ...(writeable && cardVersions?.has(card.id) ? {syncRequested: true} : {}) };
     preview = null;
     await run(async () => {
       const value = await withProfile(snapshot, counts, (data) => recordAnswer(data, event));
       if (!live()) return;
       rememberProfile(value);
+      done++;
+      right += Number(correct);
+      elapsed += event.elapsedMs;
       seen.add(card.id);
       selectNext();
       progress.textContent = correct ? "正解をクイズ履歴に保存しました。" : "不正解をクイズ履歴に保存しました。";
+      if (event.syncRequested) gradeDrain();
     });
     if (live()) buttonsFirstFocus();
   }
@@ -453,6 +582,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, isCurr
     if (mode !== "practice") reviewStatus = await loadReviewStatus(key).catch(() => undefined);
     if (!live()) return;
     selectNext();
+    if (writeable) gradeDrain();
     progress.textContent = `公開データ更新 ${timestamp(Date.parse(snapshot.synced_at))} · クイズ履歴はこの端末に暗号化保存`;
   });
 }

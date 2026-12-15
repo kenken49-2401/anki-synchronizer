@@ -1,8 +1,8 @@
-import { mountAnkiQuiz } from "./anki-quiz.mjs";
+import { mountAnkiQuiz } from "./anki-quiz.mjs?v=4";
 import { renderCardHTML } from "./card-html.mjs";
 import { observeCardMedia } from "./card-media.mjs";
 import { loadDeviceKey, forgetDevice } from "./device-session.mjs";
-import { configureReviewToken } from "./review-auto.mjs";
+import { configureReviewToken } from "./review-auto.mjs?v=4";
 import { importPassword, decryptPackage, fetchPackage, createMediaURLs, revokeMediaURLs } from "./vault.mjs";
 
 const assetURL = (name) => new URL(name, import.meta.url).href;
@@ -58,6 +58,7 @@ function element(tag, text) {
 export function mountIntegratedAnki(root, mode, signal) {
   let media = new Map();
   let stopMedia;
+  let quizLifecycle;
   let revision = 0;
   const live = () => !signal.aborted && root.isConnected;
   const status = element("p");
@@ -68,6 +69,7 @@ export function mountIntegratedAnki(root, mode, signal) {
   root.replaceChildren(status, controls, view);
   const release = () => {
     revision++;
+    quizLifecycle?.abort();
     stopMedia?.();
     revokeMediaURLs(media);
     media = new Map();
@@ -146,15 +148,16 @@ export function mountIntegratedAnki(root, mode, signal) {
         const value = token.value.trim();
         token.value = "";
         save.disabled = true;
-        try { await configureReviewToken(candidate, value); status.textContent = "Ankiへの送信設定を保存しました。"; }
+        try { await configureReviewToken(candidate, value); await open(candidate, true); if (live() && key === candidate) status.textContent = "Ankiへの送信設定を保存しました。"; }
         catch (error) { status.textContent = error.message; }
         finally { save.disabled = false; }
       };
       settings.append(form);
       controls.append(settings);
     }
+    quizLifecycle = new AbortController();
     mountAnkiQuiz(view, {
-      snapshot, key: candidate, mode,
+      snapshot, key: candidate, mode, autoSync: true, signal: quizLifecycle.signal,
       isCurrent: () => live() && revision === attempt && key === candidate,
       cardHTML: (card, side) => renderCardHTML(card, side, urls),
       bindMedia: () => {
