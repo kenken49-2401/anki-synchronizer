@@ -34,6 +34,17 @@ export async function configureReviewToken(key, token) {
   }
   if (!response.ok || (await response.json()).login?.toLowerCase() !== TAG_REPOSITORY.split('/')[0].toLowerCase())
     throw new Error("リポジトリ所有者のGitHubトークンを確認してください。");
+  // A successful login alone does not establish repository Issues access.
+  try {
+    response = await fetch(API + "?per_page=1", {
+      headers: headers(token), redirect: "error", cache: "no-store",
+    });
+  } catch {
+    throw new Error("リポジトリのIssueへの接続を確認できません。通信状態を確認してください。");
+  }
+  if (!response.ok)
+    throw new Error("このトークンではリポジトリのIssueを読めません。対象リポジトリと権限を確認してください。");
+  // Read access does not establish Issues or Actions write permission.
   await locked(async () => { const data = await read(key); data.token = token; await save(key, data); });
 }
 export async function removeReviewToken(key) {
