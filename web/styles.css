@@ -2866,3 +2866,29 @@ button.heat-cell:focus-visible {
   border-radius: 8px;
 }
 .anki-quiz-side img { max-width: 100%; height: auto; }
+
+
+.anki-quiz-panel progress {
+  display: block;
+  width: 100%;
+  height: 0.65rem;
+  margin-block: 12px;
+  accent-color: var(--purple, #7356d9);
+}
+.anki-quiz-card form { margin-block: 12px 16px; }
+.anki-quiz-card form label { display: grid; gap: 6px; }
+.anki-quiz-card form input {
+  width: 100%;
+  min-height: 44px;
+  min-width: 0;
+  font-size: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: inherit;
+  background: transparent;
+}
+.anki-quiz-grade-status:empty { display: none; }
+@media (max-width: 650px) {
+  .sidebar nav > .nav-item { flex: 1 1 0; min-width: 0; }
+}

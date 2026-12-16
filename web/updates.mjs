@@ -91,7 +91,8 @@ export function watchUpdates(options) {
   const visible = () => {
     if (document.visibilityState === "visible") void check();
   };
-  const timer = setInterval(visible, 5 * 60000);
+  // This checks a tiny public version file, not AnkiWeb or the snapshot.
+  const timer = setInterval(visible, 2 * 60000);
   document.addEventListener("visibilitychange", visible);
   window.addEventListener("online", visible);
   window.addEventListener("focus", visible);

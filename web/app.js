@@ -25,8 +25,8 @@ import { createNoteEditor } from "./note-editor.mjs";
 import { noteFingerprint } from "./note-edits.mjs";
 import { watchUpdates } from "./updates.mjs";
 import { observeCardMedia } from "./card-media.mjs";
-import { mountAnkiQuiz } from "./anki-quiz.mjs";
-import { clearReviewGuards, configureReviewToken, loadHiddenReviews, removeReviewToken, requestAnkiSync, submitAutomaticReview } from "./review-auto.mjs";
+import { mountAnkiQuiz } from "./anki-quiz.mjs?v=4";
+import { clearReviewGuards, configureReviewToken, loadHiddenReviews, removeReviewToken, requestAnkiSync, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
   tagRequest,
   noteRequest,
@@ -84,10 +84,54 @@ const icon = (name, size = 20) =>
 const views = {
   overview: "学習ダッシュボード",
   cards: "タグ別カード",
-  quiz: "Anki一問一答",
+  quiz: "演習モード",
   insights: "学習の記録",
   settings: "接続・設定",
 };
+
+// Like the integrated quiz, overlap the first encrypted download with unlocking.
+// Never reuse this package for an explicit refresh.
+function snapshotPrefetch(fetcher = fetchPackage, now = Date.now) {
+  const ttl = 5 * 60_000;
+  let entry;
+  const discard = () => {
+    const stale = entry;
+    entry = null;
+    if (stale) {
+      clearTimeout(stale.timer);
+      stale.controller.abort();
+    }
+  };
+  function start() {
+    if (entry) return;
+    const controller = new AbortController();
+    const candidate = { controller, until: now() + ttl };
+    entry = candidate;
+    candidate.timer = setTimeout(discard, ttl);
+    candidate.task = fetcher(undefined, undefined, {
+      signal: controller.signal, priority: "low",
+    }).catch(() => null);
+  }
+  async function take() {
+    if (entry && now() >= entry.until) discard();
+    const candidate = entry;
+    if (candidate) {
+      try {
+        const data = await candidate.task;
+        if (data) return data;
+        if (candidate.controller.signal.aborted) throw new Error("初回読み込みを中止しました。");
+      } finally {
+        if (entry === candidate) entry = null;
+        clearTimeout(candidate.timer);
+      }
+    }
+    return fetcher();
+  }
+  return { start, take, discard };
+}
+
+const initialSnapshot = snapshotPrefetch();
+
 const quizEmbed = new URLSearchParams(location.search).get("embed") === "quiz";
 if (quizEmbed) document.documentElement.classList.add("quiz-embed");
 const sessionChannel = typeof BroadcastChannel === "function" ?
@@ -443,7 +487,7 @@ function openTagQueue(kind) {
     $("#tag-queue-dialog")?.remove();
     const dialog = document.createElement("dialog");
     dialog.id = "tag-queue-dialog";
-    dialog.innerHTML = `<h2>${notes ? "スマホからAnkiへ本文変更を送る" : "スマホからAnkiへタグを送る"}</h2><p>先にスマホのAnkiで同期してください。同じノートを同時に編集しないでください。</p><ol><li>${request.prefilled ? "次のボタンでGitHubを開きます。暗号化データは入力済みです。" : "「暗号化データをコピー」を押し、GitHubを開いたら本文へ貼り付けます。"}</li><li>自分のGitHubアカウントで <strong>Create issue</strong> を押すと送信が確定します。</li><li>15分ごとのActionsが反映を確認するとリクエストを閉じます。その後スマホのAnkiで同期してください。</li></ol><p class="small muted">送信先：${esc(TAG_REPOSITORY)}。初回は自動更新の有効化が必要です。端末の下書きを消しても送信済みリクエストは取り消されません。</p>${!request.prefilled ? '<label for="tag-request-body">暗号化データ（本文へ貼り付け）</label><textarea id="tag-request-body" readonly></textarea><button class="button subtle" id="copy-tag-request">暗号化データをコピー</button>' : ""}<div class="tag-sync-actions"><a class="button primary" href="${esc(request.url)}" target="_blank" rel="noopener noreferrer">GitHubで送信を確定</a><form method="dialog"><button class="button subtle">閉じる</button></form></div><p class="small muted">GitHubに送るのは暗号文です。パスワードは送信しません。送信前・処理前ならリクエストを閉じて取り消せます。</p>`;
+    dialog.innerHTML = `<h2>${notes ? "スマホからAnkiへ本文変更を送る" : "スマホからAnkiへタグを送る"}</h2><p>先にスマホのAnkiで同期してください。同じノートを同時に編集しないでください。</p><ol><li>${request.prefilled ? "次のボタンでGitHubを開きます。暗号化データは入力済みです。" : "「暗号化データをコピー」を押し、GitHubを開いたら本文へ貼り付けます。"}</li><li>自分のGitHubアカウントで <strong>Create issue</strong> を押すと送信が確定します。</li><li>12分ごとのActionsが反映を確認するとリクエストを閉じます。その後スマホのAnkiで同期してください。</li></ol><p class="small muted">送信先：${esc(TAG_REPOSITORY)}。初回は自動更新の有効化が必要です。端末の下書きを消しても送信済みリクエストは取り消されません。</p>${!request.prefilled ? '<label for="tag-request-body">暗号化データ（本文へ貼り付け）</label><textarea id="tag-request-body" readonly></textarea><button class="button subtle" id="copy-tag-request">暗号化データをコピー</button>' : ""}<div class="tag-sync-actions"><a class="button primary" href="${esc(request.url)}" target="_blank" rel="noopener noreferrer">GitHubで送信を確定</a><form method="dialog"><button class="button subtle">閉じる</button></form></div><p class="small muted">GitHubに送るのは暗号文です。パスワードは送信しません。送信前・処理前ならリクエストを閉じて取り消せます。</p>`;
     document.body.append(dialog);
     if (!request.prefilled) {
       dialog.querySelector("textarea").value = request.body;
@@ -568,7 +612,9 @@ function syncLabel() {
     : "まだ接続されていません";
 }
 
+let practiceLifecycle;
 function login(message = "") {
+  practiceLifecycle?.abort();
   $("#app").innerHTML =
     `<div class="login-layout"><section class="login-story"><a class="brand" href="./"><span class="brand-mark">A</span>Anki <strong>Atlas</strong></a><div><span class="eyebrow">YOUR LEARNING, CONNECTED</span><h1>学びを、<br>ひとつの景色に。</h1><p>散らばったカードをタグで整理。<br>積み重ねた学習を、見えるかたちに。</p><div class="story-cards"><div>${icon("tag", 24)}<b>タグでつながる知識</b><span>カードを横断して、まとめて読む。</span></div><div>${icon("chart", 24)}<b>毎日の、小さな前進</b><span>正解率と学習時間を振り返る。</span></div></div></div><small>Made for your Anki collection.</small></section><main class="login-main"><div class="login-box"><span class="eyebrow">WELCOME BACK</span><h2>あなたの学習スペースへ</h2><p class="muted">閲覧パスワードで、このブラウザー内だけで復号</p><form id="login-form"><label for="password">パスワード</label><input id="password" name="password" type="password" autocomplete="current-password" required placeholder="ダッシュボードのパスワード"><label class="remember-login"><input id="remember-device" type="checkbox" checked>この端末では次回から自動ログイン</label><p id="login-error" class="error" role="alert">${esc(message)}</p><button class="button primary wide" type="submit">ログイン ${icon("arrow", 17)}</button></form><div class="login-divider"><span>まずは雰囲気を見たい方へ</span></div><a class="button subtle wide" href="?demo=1">デモを見てみる ${icon("arrow", 17)}</a><p class="login-note">パスワードはサーバーへ送信しません。<br>共有端末では自動ログインをオフにしてください。<br>AnkiWebのパスワードは入力しないでください。</p></div></main></div>`;
   if (
@@ -591,7 +637,7 @@ function login(message = "") {
       const password = $("#password").value;
       $("#password").value = "";
       const key = await importPassword(password);
-      const snapshot = await decryptPackage(await fetchPackage(), key);
+      const snapshot = await decryptPackage(await initialSnapshot.take(), key);
       const urls = await createMediaURLs(snapshot, key);
       revokeMediaURLs(state.mediaURLs);
       state.mediaURLs = urls;
@@ -625,12 +671,13 @@ function login(message = "") {
 }
 
 function shell() {
+  practiceLifecycle?.abort();
   if (!views[state.view]) state.view = "overview";
   const nav = (key, name) =>
     `<button class="nav-item ${state.view === key ? "active" : ""}" data-view="${key}" aria-label="${views[key]}" ${state.view === key ? 'aria-current="page"' : ""}>${icon(name)}<span>${views[key]}</span>${key === "cards" && state.snapshot ? `<small>${state.stats.cards}</small>` : ""}</button>`;
   $("#app").innerHTML = quizEmbed
     ? `<main class="quiz-embed-main"><header class="quiz-embed-header"><nav aria-label="Ankiのメニュー">${nav("quiz", "cards")}${nav("settings", "settings")}</nav><button class="button subtle" id="logout">ログアウト</button></header><div id="view">${view()}</div></main>`
-    : `<div class="app-layout"><aside class="sidebar"><a class="brand" href="${state.demo ? "?demo=1" : "./"}"><span class="brand-mark">A</span>Anki <strong>Atlas</strong></a><div class="workspace-label">MY WORKSPACE</div><nav aria-label="メインメニュー">${nav("overview", "grid")}${nav("cards", "cards")}${nav("insights", "chart")}<div class="nav-separator"></div>${nav("settings", "settings")}</nav><div class="sidebar-note"><span class="note-icon">✦</span><strong>知識は、つながると強い。</strong><p>カードをタグでまとめて、<br>学びのつながりを見つけよう。</p></div><div class="profile"><span class="avatar">${state.demo ? "D" : "A"}</span><div><strong>${esc(state.snapshot?.source.profile || "My Anki")}</strong><span>${state.demo ? "デモワークスペース" : "プライベートワークスペース"}</span></div><button class="icon-button" id="logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></aside><main class="main"><header class="topbar"><div class="breadcrumb">ワークスペース <span>/</span> <strong>${views[state.view]}</strong></div><div class="topbar-right">${state.demo ? '<span class="pill demo-pill">デモデータ</span>' : ""}<span class="private-label"><span class="status-dot"></span>プライベート</span><button class="icon-button header-logout" id="header-logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></header><div class="page-body">${state.demo ? '<div class="demo-notice">この画面はサンプルデータです。あなたのAnkiには接続していません。<a href="?">自分のAnkiを接続する →</a></div>' : ""}<div id="view">${view()}</div><footer>学びの積み重ねを、あなたのペースで。 <a href="./study-atlas.html">受験勉強管理（試作）</a><span>Anki Atlas · ${esc(state.timezone)}</span></footer></div></main></div>`;
+    : `<div class="app-layout"><aside class="sidebar"><a class="brand" href="${state.demo ? "?demo=1" : "./"}"><span class="brand-mark">A</span>Anki <strong>Atlas</strong></a><div class="workspace-label">MY WORKSPACE</div><nav aria-label="メインメニュー">${nav("overview", "grid")}${nav("cards", "cards")}${nav("quiz", "check")}${nav("insights", "chart")}<div class="nav-separator"></div>${nav("settings", "settings")}</nav><div class="sidebar-note"><span class="note-icon">✦</span><strong>知識は、つながると強い。</strong><p>カードをタグでまとめて、<br>学びのつながりを見つけよう。</p></div><div class="profile"><span class="avatar">${state.demo ? "D" : "A"}</span><div><strong>${esc(state.snapshot?.source.profile || "My Anki")}</strong><span>${state.demo ? "デモワークスペース" : "プライベートワークスペース"}</span></div><button class="icon-button" id="logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></aside><main class="main"><header class="topbar"><div class="breadcrumb">ワークスペース <span>/</span> <strong>${views[state.view]}</strong></div><div class="topbar-right">${state.demo ? '<span class="pill demo-pill">デモデータ</span>' : ""}<span class="private-label"><span class="status-dot"></span>プライベート</span><button class="icon-button header-logout" id="header-logout" aria-label="${state.demo ? "デモを終了" : "ログアウト"}">${icon("out", 18)}</button></div></header><div class="page-body">${state.demo ? '<div class="demo-notice">この画面はサンプルデータです。あなたのAnkiには接続していません。<a href="?">自分のAnkiを接続する →</a></div>' : ""}<div id="view">${view()}</div><footer>学びの積み重ねを、あなたのペースで。 <a href="./study-atlas.html">受験勉強管理（試作）</a><span>Anki Atlas · ${esc(state.timezone)}</span></footer></div></main></div>`;
   document.querySelectorAll("[data-view]").forEach((el) => {
     el.dataset.bound = "1";
     el.addEventListener("click", () => navigate(el.dataset.view));
@@ -694,7 +741,7 @@ function view() {
         "まずはAnkiを接続して、学習の景色を広げましょう。",
       ) + empty()
     );
-  if (state.view === "quiz") return '<section class="anki-quiz-toolbar"><h1>Anki一問一答</h1><button class="button subtle" id="refresh">表示を更新</button></section><div id="anki-quiz"></div>';
+  if (state.view === "quiz") return '<section class="anki-quiz-toolbar"><h1>演習モード</h1><button class="button subtle" id="refresh">表示を更新</button></section><div id="anki-quiz"></div>';
   if (state.view === "cards") return cardsView();
   if (state.view === "insights") return insights();
   return overview();
@@ -877,7 +924,7 @@ function groupingSelect(id) {
 }
 function tagSyncPanel(help = false) {
   const count = state.tagChanges.size;
-  return `<section class="panel tag-sync-panel" aria-label="Ankiへ戻すタグ変更"><div><h2>Ankiへ戻すタグ変更 <span class="chip">${count} ノート</span></h2><p>${state.tagRecoveryError ? "以前の下書きを復元できません。以前の閲覧パスワードで開くか、ファイルを保存してから取り消してください。" : state.tagStorageError ? "端末への保存に失敗しました。ページを閉じる前に変更ファイルを保存してください。" : count ? "タグを追加しました。端末には暗号化して保存済みです。「スマホから送信」で次の定期同期に回せます。" : "カードを読んで付けたタグを、スマホからAnkiWebへ送れます。"}</p></div><div class="tag-sync-actions"><button class="button primary small" data-queue-tags ${!count || state.tagRecoveryError || state.tagStorageError ? "disabled" : ""}>スマホから送信</button><button class="button subtle small" data-export-tags ${!count && !state.tagRecoveryError ? "disabled" : ""}>${icon("download", 16)}${state.tagRecoveryError ? "下書きファイルを保存" : "タグ変更ファイルを保存"}</button><button class="button subtle small" data-clear-tags ${!count && !state.tagRecoveryError ? "disabled" : ""}>下書きを取り消す</button></div>${help ? '<p class="small muted">「スマホから送信」でGitHubを開き、Create issueを押すと受け付けられます。15分ごとのActionsがAnkiWebへ反映した後、スマホのAnkiで同期してください。初回はACTIONS_SETUP.mdに従って自動更新を有効化します。PCでのファイル取り込みも引き続き使えます。</p>' : '<button class="text-button" data-go-settings>取り込み方法を見る →</button><a class="text-button" href="https://github.com/kenken49-2401/anki-synchronizer/issues" target="_blank" rel="noopener noreferrer">送信済みリクエストを見る ↗</a>'}</section>`;
+  return `<section class="panel tag-sync-panel" aria-label="Ankiへ戻すタグ変更"><div><h2>Ankiへ戻すタグ変更 <span class="chip">${count} ノート</span></h2><p>${state.tagRecoveryError ? "以前の下書きを復元できません。以前の閲覧パスワードで開くか、ファイルを保存してから取り消してください。" : state.tagStorageError ? "端末への保存に失敗しました。ページを閉じる前に変更ファイルを保存してください。" : count ? "タグを追加しました。端末には暗号化して保存済みです。「スマホから送信」で次の定期同期に回せます。" : "カードを読んで付けたタグを、スマホからAnkiWebへ送れます。"}</p></div><div class="tag-sync-actions"><button class="button primary small" data-queue-tags ${!count || state.tagRecoveryError || state.tagStorageError ? "disabled" : ""}>スマホから送信</button><button class="button subtle small" data-export-tags ${!count && !state.tagRecoveryError ? "disabled" : ""}>${icon("download", 16)}${state.tagRecoveryError ? "下書きファイルを保存" : "タグ変更ファイルを保存"}</button><button class="button subtle small" data-clear-tags ${!count && !state.tagRecoveryError ? "disabled" : ""}>下書きを取り消す</button></div>${help ? '<p class="small muted">「スマホから送信」でGitHubを開き、Create issueを押すと受け付けられます。12分ごとのActionsがAnkiWebへ反映した後、スマホのAnkiで同期してください。初回はACTIONS_SETUP.mdに従って自動更新を有効化します。PCでのファイル取り込みも引き続き使えます。</p>' : '<button class="text-button" data-go-settings>取り込み方法を見る →</button><a class="text-button" href="https://github.com/kenken49-2401/anki-synchronizer/issues" target="_blank" rel="noopener noreferrer">送信済みリクエストを見る ↗</a>'}</section>`;
 }
 
 function tagEditor(c) {
@@ -1031,9 +1078,10 @@ function paintCharts() {
 function bindView() {
   const quiz = $("#anki-quiz");
   if (quiz) {
+    practiceLifecycle = new AbortController();
     const key = state.masterKey;
     mountAnkiQuiz(quiz, {
-      snapshot: state.baseSnapshot, key, cardHTML, bindMedia,
+      snapshot: state.baseSnapshot, key, cardHTML, bindMedia, autoSync: !state.demo, signal: practiceLifecycle.signal,
       isCurrent: () => state.masterKey === key,
       notify: toast,
     });
@@ -1377,13 +1425,14 @@ window.addEventListener("hashchange", () => {
 });
 if (state.demo) await refresh();
 else {
+  if (document.querySelector('meta[name="anki-atlas-setup"]')?.content !== "pending") initialSnapshot.start();
   state.busy = true;
   try {
     const key = await loadDeviceKey();
     if (!key) login();
     else {
       state.deviceRemembered = true;
-      const snapshot = await decryptPackage(await fetchPackage(), key);
+      const snapshot = await decryptPackage(await initialSnapshot.take(), key);
       const urls = await createMediaURLs(snapshot, key);
       state.masterKey = key;
       try { state.hiddenReviews = await loadHiddenReviews(key); } catch { state.hiddenReviews = new Map(); }
@@ -1446,7 +1495,7 @@ sessionChannel?.addEventListener("message", (event) => {
   state.deviceRemembered = false;
   login();
 });
-window.addEventListener("pagehide", lockSession);
+window.addEventListener("pagehide", () => { initialSnapshot.discard(); lockSession(); });
 window.addEventListener("beforeunload", (event) => {
   if (
     state.tagBusy ||
