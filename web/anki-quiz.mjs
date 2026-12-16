@@ -1,11 +1,11 @@
-import { configureQuizCloud, quizCloudSettings, syncAtlasHistory } from "./anki-history-cloud.mjs";
+import { configureQuizCloud, quizCloudSettings, syncAtlasHistory } from "./anki-history-cloud.mjs?v=2";
 import { deckTree, filterCards } from "./stats.mjs";
 import { decryptPackage, fetchPackage } from "./vault.mjs";
 import { enqueueQuizReview, flushQuizReviews, loadQuizReviewOutbox, loadReviewStatus, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
   MAX_SNAPSHOT_AGE, SEND_LIMIT, activeCard, hasSides, importCards, quizHistory, quizRate, rankCards,
   recordAnswer, reviewCounts, reviewKey, updateQuiz, writebackCandidates,
-} from "./anki-quiz-state.mjs";
+} from "./anki-quiz-state.mjs?v=2";
 
 function el(tag, value, className) {
   const node = document.createElement(tag);
@@ -97,7 +97,7 @@ function makeDeckPicker(nodes, label) {
       const stats = statsFor?.(deck, children || (includeSubdecks && branches.has(deck)));
       badge.hidden = !stats?.cards;
       if (badge.hidden) continue;
-      const label = stats.attempts ? `正答率 ${Math.round(stats.correct / stats.attempts * 100)}% · ${stats.answered}/${stats.cards}問` : `未回答 · 0/${stats.cards}問`;
+      const label = stats.attempts ? `正答率 ${Math.round(stats.correct / stats.attempts * 100)}% · ${stats.answered}/${stats.cards}問` : `未採点 · ${stats.answered}/${stats.cards}問`;
       badge.replaceChildren(el("small", label));
       const bar = el("progress");
       bar.style.cssText = "display:block;width:100%;height:5px;min-width:70px;margin-top:3px;accent-color:var(--accent)";
@@ -118,7 +118,7 @@ function deckPracticeStats(snapshot, history) {
     if (events.length) {
       stats.answered++;
       stats.latestCorrect += Number(events[0].correct);
-      stats.attempts += events.length;
+      stats.attempts += events.filter(event => !event.needsReview).length;
       for (const event of events) stats.correct += Number(event.correct);
     }
     map.set(name, stats);
@@ -244,7 +244,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   const trail = [];
   let reviewIndex = null, reviewOpened = null, roundSize = 0;
   let roundQueue = [], roundCursor = 0, timerText, timerId;
-  let draft = '', started = performance.now(), elapsed = 0, done = 0, right = 0;
+  let draft = '', started = performance.now(), elapsed = 0, done = 0, right = 0, reviewCount = 0;
   let logLimit = 25;
   let reportFilter = "all";
   let reportLimit = 25;
@@ -395,7 +395,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     roundSize = ranked.length;
     roundQueue = standardAnswer ? ranked : [];
     roundCursor = 0;
-    elapsed = done = right = 0;
+    elapsed = done = right = reviewCount = 0;
     selectNext();
   }
 
@@ -466,7 +466,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       menu.append(el("summary", "カードの操作"), extras);
       top.append(menu);
     }
-    const stats = el("p", `進捗 ${seen.size} / ${total} · 今回の正答率 ${done ? rateText({correct: right, total: done}) : "未採点"} · `, "muted");
+    const stats = el("p", `進捗 ${seen.size} / ${total} · 今回の正答率 ${done > reviewCount ? rateText({correct: right, total: done - reviewCount}) : "未採点"} · `, "muted");
     timerText = el("span");
     stats.append(timerText);
     practice.replaceChildren(...(standardAnswer ? [top] : [title, picker]),
@@ -595,9 +595,9 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     return actions;
   }
 
-  function leaveStandardCard(card, correct = null) {
+  function leaveStandardCard(card, correct = null, needsReview = false) {
     if (correct === null) elapsed += Math.max(0, performance.now() - started);
-    trail.push({card, correct, draft, revealed, position: seen.size + 1});
+    trail.push({card, correct, needsReview, draft, revealed, position: seen.size + 1});
     seen.add(card.id);
     selectNext();
   }
@@ -645,7 +645,9 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     yes.className = "primary";
     const no = action("不正解として記録", () => grade(card, false));
     no.className = "secondary";
-    grades.append(yes, no);
+    const review = action("要復習", () => grade(card, false, true));
+    review.className = "secondary";
+    grades.append(yes, no, review);
     example.append(grades);
     example.hidden = !showAnswer;
     grades.hidden = Boolean(previous);
@@ -667,22 +669,23 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       answer?.querySelector("button")?.focus({preventScroll: true});
     });
     form.append(fieldset, example);
-    const feedback = el("p", previous?.correct === null ? "この問題は採点していません。" : previous?.correct ? "正解として記録しました。" : "不正解として記録しました。", "feedback");
+    const feedback = el("p", previous?.needsReview ? "要復習として記録しました。" : previous?.correct === null ? "この問題は採点していません。" : previous?.correct ? "正解として記録しました。" : "不正解として記録しました。", "feedback");
     feedback.hidden = !previous;
-    if (previous?.correct !== null) feedback.dataset.result = previous?.correct ? "correct" : "wrong";
+    if (previous?.correct !== null) feedback.dataset.result = previous?.needsReview ? "review" : previous?.correct ? "correct" : "wrong";
     const progressView = el("div", undefined, "quiz-progress");
     const track = el("div", undefined, "quiz-track");
     track.setAttribute("role", "progressbar");
     track.setAttribute("aria-label", "演習進捗");
     track.setAttribute("aria-valuemax", String(total));
     track.setAttribute("aria-valuenow", String(done));
-    track.setAttribute("aria-valuetext", `正解 ${right}問、不正解 ${done - right}問、未回答 ${total - done}問`);
+    track.setAttribute("aria-valuetext", `正解 ${right}問、不正解 ${done - right - reviewCount}問、要復習 ${reviewCount}問、未回答 ${total - done}問`);
     const legend = el("div", undefined, "quiz-legend");
     legend.setAttribute("aria-hidden", "true");
-    for (const [state, size, label] of [["correct", right, "正解"], ["wrong", done - right, "不正解"], ["pending", total - done, "未回答"]]) {
+    for (const [state, size, label] of [["correct", right, "正解"], ["wrong", done - right - reviewCount, "不正解"], ["review", reviewCount, "要復習"], ["pending", total - done, "未回答"]]) {
       if (size > 0) {
         const part = el("span", undefined, state);
         part.style.flexGrow = size;
+        if (state === "review") part.style.background = "#d5a140";
         track.append(part);
       }
       legend.append(el("span", `${label} ${size}`, state));
@@ -757,12 +760,12 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (draining) queuedDrain = true;
     else void drain();
   }
-  async function grade(card, correct) {
+  async function grade(card, correct, needsReview = false) {
     if (busy || !live() || selected?.card !== card || reviewIndex !== null) return;
     let saved = false;
     const event = { id: crypto.randomUUID(), cardId: card.id, reviewVersion: card.review_version ?? null,
       answeredAt: Date.now(), correct, elapsedMs: Math.max(0, Math.round(performance.now() - started)),
-      ...(writeable && cardVersions?.has(card.id) ? {syncRequested: true} : {}) };
+      ...(needsReview ? {needsReview: true} : writeable && cardVersions?.has(card.id) ? {syncRequested: true} : {}) };
     preview = null;
     await run(async () => {
       const value = await withProfile(snapshot, counts, (data) => recordAnswer(data, event));
@@ -770,8 +773,9 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       rememberProfile(value);
       done++;
       right += Number(correct);
+      reviewCount += Number(needsReview);
       elapsed += event.elapsedMs;
-      if (standardAnswer) leaveStandardCard(card, correct);
+      if (standardAnswer) leaveStandardCard(card, correct, needsReview);
       else { seen.add(card.id); selectNext(); }
       if (!standardAnswer) progress.textContent = correct ? "正解をクイズ履歴に保存しました。" : "不正解をクイズ履歴に保存しました。";
       saved = true;
@@ -842,7 +846,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       const list = el("ol");
       for (const event of history.events.slice(0, logLimit)) {
         const label = cards.get(event.cardId);
-        list.append(el("li", `${timestamp(event.answeredAt)} · ${event.correct ? "正解" : "不正解"} · ${label ? description(label) : "#" + event.cardId + "（今回の公開データにありません）"}`));
+        list.append(el("li", `${timestamp(event.answeredAt)} · ${event.needsReview ? "要復習" : event.correct ? "正解" : "不正解"} · ${label ? description(label) : "#" + event.cardId + "（今回の公開データにありません）"}`));
       }
       logs.append(list);
       if (history.events.length > logLimit) logs.append(action("さらに表示", () => { logLimit += 25; renderManagement(); }));
