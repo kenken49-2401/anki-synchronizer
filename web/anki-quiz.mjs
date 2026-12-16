@@ -981,7 +981,11 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
 
   function render() {
     if (mode !== "stats") renderPractice();
-    if (mode !== "practice") {
+    // Keep the exercise focused. Building the card-management lists on each
+    // answer is expensive for large decks and serves no purpose mid-round.
+    const inQuestion = standardAnswer && roundStarted && Boolean(selected);
+    management.hidden = sync.hidden = cloudDetails.hidden = inQuestion;
+    if (mode !== "practice" && !inQuestion) {
       renderManagement();
       renderSync();
     }
