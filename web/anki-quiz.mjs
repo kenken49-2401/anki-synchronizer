@@ -134,6 +134,33 @@ function deckPracticeStats(snapshot, history) {
   return (deck, children) => (children ? summary : direct).get(deck);
 }
 
+const PRACTICE_FILTERS = [
+  ["all", "すべての問題"],
+  ["answered", "一度以上解いた問題"],
+  ["missed", "前回不正解"],
+  ["review", "前回不正解・要復習"],
+  ["ever-missed", "一度でも不正解"],
+  ["low", "正答率が低い"],
+  ["unseen", "未回答"],
+];
+
+function matchesPracticeFilter(events, filter, threshold) {
+  const last = events[0];
+  const lastWrong = last?.correct === false && !last.needsReview;
+  switch (filter) {
+    case "answered": return events.length > 0;
+    case "missed": return lastWrong;
+    case "review": return lastWrong || Boolean(last?.needsReview);
+    case "ever-missed": return events.some(event => !event.correct && !event.needsReview);
+    case "low": {
+      const graded = events.filter(event => !event.needsReview);
+      return graded.length > 0 && graded.filter(event => event.correct).length * 100 < threshold * graded.length;
+    }
+    case "unseen": return events.length === 0;
+    default: return true;
+  }
+}
+
 function rateText(rate) {
   return rate?.total ? Math.round(rate.correct / rate.total * 100) + "%（" + rate.correct + " / " + rate.total + "）" : "未回答";
 }
@@ -240,6 +267,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   const reportPicker = makeDeckPicker(nodes, "成績のデッキ");
   let practiceDeck = null;
   let practiceSubdecks = true;
+  let practiceFilter = "all", practiceThreshold = 80;
   let profile, history, selected, revealed = false, busy = false;
   const trail = [];
   let reviewIndex = null, reviewOpened = null, roundSize = 0;
@@ -300,7 +328,10 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
           data.cloudEvents = remote;
           return true;
         });
-        if (live()) rememberProfile(updated);
+        if (live()) {
+          rememberProfile(updated);
+          if (standardAnswer && !roundStarted && !busy) renderPractice();
+        }
       }
       if (live() && !controller.signal.aborted && syncToggle.checked)
         cloudStatus.textContent = "GitHubに成績を同期しました。";
@@ -389,7 +420,11 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     started = performance.now();
   }
 
-  function resetRound(ranked = rankedForDeck()) {
+  function filteredRound(ranked) {
+    return ranked.filter(({card}) => matchesPracticeFilter(history.byCard.get(card.id) ?? [], practiceFilter, practiceThreshold));
+  }
+
+  function resetRound(ranked = standardAnswer ? filteredRound(rankedForDeck()) : rankedForDeck()) {
     seen.clear();
     trail.length = 0;
     roundSize = ranked.length;
@@ -419,23 +454,58 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
         ? "すべてのデッキ" : practiceDeck.replaceAll("::", " / "), "muted"));
       rangeDrawer.replaceChildren(heading, picker);
       const ranked = rankedForDeck();
-      const count = ranked.length;
-      const status = el("span", `対象 ${count} 問`, "muted");
+      let matching = filteredRound(ranked);
+      const filterLabel = el("label", "出題条件");
+      const filterField = el("select");
+      for (const [value, label] of PRACTICE_FILTERS) filterField.append(new Option(label, value));
+      filterField.value = practiceFilter;
+      filterLabel.append(filterField);
+      const thresholdLabel = el("label", "正答率がこの値未満");
+      const thresholdField = el("select");
+      for (const value of [50, 60, 70, 80, 90, 100]) thresholdField.append(new Option(value + "%", String(value)));
+      thresholdField.value = String(practiceThreshold);
+      thresholdLabel.append(thresholdField);
+      const fields = el("div", undefined, "atlas-range-actions");
+      fields.append(filterLabel, thresholdLabel);
+      const shortcuts = el("div", undefined, "atlas-range-actions");
+      const chips = ["all", "answered", "review", "unseen"].map(id => {
+        const title = PRACTICE_FILTERS.find(([value]) => value === id)[1];
+        const button = action(title, () => { filterField.value = id; updateFilter(); });
+        shortcuts.append(button);
+        return [id, button];
+      });
+      const status = el("span", "", "muted");
       status.setAttribute("role", "status");
       const start = action("演習を始める", () => {
-        if (busy || !live() || !count) return;
+        if (busy || !live() || !matching.length) return;
         roundStarted = true;
-        resetRound(ranked);
+        resetRound(matching);
         render();
         const prompt = practice.querySelector(".prompt");
         prompt?.focus({ preventScroll: true });
         prompt?.scrollIntoView({ block: "nearest" });
       }, true);
-      start.disabled = !count;
+      function updateFilter() {
+        practiceFilter = filterField.value;
+        practiceThreshold = Number(thresholdField.value);
+        thresholdLabel.hidden = practiceFilter !== "low";
+        matching = filteredRound(ranked);
+        status.textContent = matching.length ? `対象 ${matching.length} 問` : "条件に合う問題がありません";
+        start.disabled = !matching.length;
+        for (const [id, button] of chips) {
+          const active = id === practiceFilter;
+          button.setAttribute("aria-pressed", String(active));
+          button.classList.toggle("primary", active);
+          button.classList.toggle("subtle", !active);
+        }
+      }
+      filterField.addEventListener("change", updateFilter);
+      thresholdField.addEventListener("change", updateFilter);
+      updateFilter();
       const controls = el("div", undefined, "atlas-range-actions");
       controls.append(status, start);
       const setup = el("section", undefined, "atlas-range-setup");
-      setup.append(el("h2", "絞り込み練習"), rangeDrawer, el("small", "正答率は演習で採点した回答のみ。バーは直近で正解した問題の割合。", "muted"), controls);
+      setup.append(el("h2", "絞り込み練習"), rangeDrawer, shortcuts, fields, el("small", "正答率は演習で採点した回答のみ。バーは直近で正解した問題の割合。", "muted"), controls);
       practice.replaceChildren(setup);
       return;
     }
