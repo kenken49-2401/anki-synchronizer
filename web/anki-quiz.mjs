@@ -711,6 +711,85 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     selectNext();
   }
 
+  function editedAnswer(card) {
+    const overrides = profile?.answerEdits;
+    const value = overrides && Object.hasOwn(overrides, card.id) ? overrides[card.id] : null;
+    return typeof value === "string" ? value : null;
+  }
+
+  function openAnswerEditor(card, originalText) {
+    if (!live() || busy || root.querySelector("dialog.anki-answer-editor[open]")) return;
+    const dialog = el("dialog", undefined, "note-edit-dialog anki-answer-editor");
+    dialog.style.color = "var(--ink)";
+    dialog.style.background = "var(--bg)";
+    const heading = el("h2", "模範解答を編集");
+    heading.id = "anki-answer-editor-title";
+    dialog.setAttribute("aria-labelledby", heading.id);
+    const form = el("form", undefined, "stack");
+    const label = el("label", "このカードの模範解答");
+    const field = el("textarea");
+    field.maxLength = 20000;
+    field.rows = 5;
+    field.required = true;
+    const existing = editedAnswer(card);
+    field.value = existing ?? originalText.slice(0, field.maxLength);
+    label.append(field);
+    const note = el("p", "編集はこの端末のAnki Atlasにだけ保存します。元のAnkiカードや、それまでの採点結果は変更しません。", "muted");
+    const status = el("p");
+    status.setAttribute("role", "status");
+    const actions = el("div", undefined, "atlas-range-actions");
+    const cancel = action("キャンセル", () => dialog.close());
+    const restore = action("元の解答に戻す", () => persist(null));
+    restore.hidden = existing === null;
+    const save = el("button", "保存", "button primary");
+    save.type = "submit";
+    actions.append(cancel, ...(existing === null ? [] : [restore]), save);
+    form.append(heading, label, note, status, actions);
+    dialog.append(form);
+    let saving = false;
+    async function persist(value) {
+      if (saving || busy || !live()) return;
+      saving = true;
+      field.disabled = cancel.disabled = restore.disabled = save.disabled = true;
+      status.textContent = "保存中…";
+      try {
+        const result = await withProfile(snapshot, counts, (data) => {
+          if (value === null) {
+            if (!data.answerEdits || !Object.hasOwn(data.answerEdits, card.id)) return false;
+            delete data.answerEdits[card.id];
+          } else {
+            data.answerEdits ??= {};
+            if (data.answerEdits[card.id] === value) return false;
+            data.answerEdits[card.id] = value;
+          }
+          return true;
+        });
+        if (!live()) return;
+        rememberProfile(result);
+        dialog.close();
+        renderPractice();
+        bindMedia();
+        practice.querySelector(".anki-answer-pencil")?.focus({preventScroll: true});
+      } catch {
+        status.textContent = "保存できませんでした。もう一度お試しください。";
+        field.disabled = cancel.disabled = restore.disabled = save.disabled = false;
+      } finally {
+        saving = false;
+      }
+    }
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const value = field.value.trim();
+      if (!value) { status.textContent = "解答を入力してください。"; field.focus(); return; }
+      void persist(value);
+    });
+    dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
+    dialog.addEventListener("close", () => dialog.remove(), {once: true});
+    root.append(dialog);
+    dialog.showModal();
+    field.focus({preventScroll: true});
+  }
+
   function renderStandardAnswer({ card, rate, total, previous = null }) {
     const page = el("div", undefined, "roomy quiz-page anki-standard");
     const panel = el("article", undefined, "panel stack quiz-card");
@@ -744,10 +823,21 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     fieldset.append(el("legend", "記述式・自己採点"), label, answerActions);
 
     const example = el("section", undefined, "explanation stack");
-    example.append(el("h3", "模範解答"));
+    const answerHeading = el("div", undefined, "atlas-range-actions");
+    answerHeading.append(el("h3", "模範解答"));
     const back = el("div", undefined, "sample-answer anki-quiz-side");
-    if (showAnswer) back.innerHTML = cardHTML(card, "back");
-    example.append(back);
+    if (showAnswer) {
+      const edited = editedAnswer(card);
+      if (edited !== null) back.textContent = edited;
+      else back.innerHTML = cardHTML(card, "back");
+      const edit = action("✎", () => openAnswerEditor(card, edited ?? back.innerText.trim()));
+      edit.className = "secondary paper-result-edit anki-answer-pencil";
+      edit.style.cssText = "min-width:32px;min-height:32px;padding:2px 6px;line-height:1";
+      edit.title = "模範解答を編集";
+      edit.setAttribute("aria-label", edit.title);
+      answerHeading.append(edit);
+    }
+    example.append(answerHeading, back);
     if (showAnswer) showContentNotes(example, back);
     const grades = el("div", undefined, "controls");
     const yes = action("正解として記録", () => grade(card, true));
