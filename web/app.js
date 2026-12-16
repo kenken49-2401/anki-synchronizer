@@ -25,7 +25,7 @@ import { createNoteEditor } from "./note-editor.mjs";
 import { noteFingerprint } from "./note-edits.mjs";
 import { watchUpdates } from "./updates.mjs";
 import { observeCardMedia } from "./card-media.mjs";
-import { mountAnkiQuiz } from "./anki-quiz.mjs?v=12";
+import { mountAnkiQuiz } from "./anki-quiz.mjs?v=13";
 import { clearReviewGuards, configureReviewToken, loadHiddenReviews, removeReviewToken, requestAnkiSync, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
   tagRequest,

@@ -3042,3 +3042,27 @@ button.heat-cell:focus-visible {
 .anki-standard-practice .atlas-range-tree .anki-deck-choice { text-align: start; }
 .anki-standard-practice .atlas-range-tree .anki-deck-choice[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .anki-standard-practice .atlas-range-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+
+/* Ordinary-quiz style results, scoped to the Anki exercise. */
+.anki-standard-practice .quiz-result-list {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem;
+}
+.anki-standard-practice .quiz-result-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: .65rem;
+}
+.anki-standard-practice .quiz-result-caption {
+  flex: 1 1 10rem; min-width: 0; display: flex; flex-wrap: wrap; gap: .3rem .6rem;
+}
+.anki-standard-practice .quiz-result-prompt {
+  flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.anki-standard-practice .quiz-result-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.anki-standard-practice .quiz-result-actions button { min-height: 44px; }
+.anki-standard-practice .quiz-result-mark[data-result="review"],
+.anki-standard-practice button[aria-pressed="true"][data-review-mark-current],
+.anki-standard-practice button[aria-pressed="true"][data-review-mark-row] { color: var(--accent); font-weight: 700; }
+.anki-quiz-panel .atlas-practice-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: .15rem; }
+.anki-quiz-panel .atlas-practice-days button { min-width: 0; padding: 4px 2px; display: grid; gap: 3px; }
+.anki-quiz-panel .atlas-practice-days button[aria-pressed="true"] { border-color: var(--accent); }
+.anki-quiz-panel .atlas-practice-days progress { width: 100%; height: 5px; }

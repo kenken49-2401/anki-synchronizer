@@ -1,3 +1,4 @@
+import { combineReviewMarks } from './anki-practice-tools.mjs?v=1';
 const contents = 'https://api.github.com/repos/kenken49-2401/review-test-app/contents/';
 const api = contents + 'anki-atlas-history.json';
 const ordinary = contents + 'history.json';
@@ -143,10 +144,25 @@ function validateAtlas(value) {
       }
     }
   }
+  if (value.reviewMarks !== undefined) {
+    if (!object(value.reviewMarks) || Object.keys(value.reviewMarks).length > 100) fail();
+    let marks = 0;
+    for (const [scope, devices] of Object.entries(value.reviewMarks)) {
+      if (!validScope(scope) || !object(devices) || Object.keys(devices).length > 300) fail();
+      for (const [device, entries] of Object.entries(devices)) {
+        if (!uuid.test(device) || !object(entries)) fail();
+        for (const [id, mark] of Object.entries(entries)) {
+          if (++marks > 30000 || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) ||
+              !object(mark) || typeof mark.marked !== 'boolean' ||
+              !Number.isSafeInteger(mark.updatedAt) || mark.updatedAt <= 0) fail();
+        }
+      }
+    }
+  }
   return value;
 }
 
-export async function syncAtlasHistory(settings, scope, id, getLocal, fetcher = fetch, signal) {
+export async function syncAtlasHistory(settings, scope, id, getLocal, fetcher = fetch, signal, getMarks) {
   if (!validSettings(settings) || !validScope(scope) || !uuid.test(id)) throw new Error('同期の設定が無効です。');
   const options = {...readOptions(settings), signal};
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -160,10 +176,22 @@ export async function syncAtlasHistory(settings, scope, id, getLocal, fetcher = 
     const mine = publicEvents(await getLocal());
     const remote = Object.assign({}, ...Object.entries(devices)
       .filter(([device]) => device !== id).map(([, records]) => publicEvents(records)));
-    if (JSON.stringify(devices[id] ?? {}) === JSON.stringify(mine)) return remote;
+    const marks = getMarks ? await getMarks() : null;
+    const scopeMarks = snapshot.reviewMarks?.[scope] ?? {};
+    const remoteMarks = getMarks
+      ? combineReviewMarks(...Object.entries(scopeMarks).filter(([device]) => device !== id).map(([, flags]) => flags))
+      : null;
+    const result = getMarks ? {events: remote, reviewMarks: remoteMarks} : remote;
+    const marksChanged = getMarks && JSON.stringify(scopeMarks[id] ?? {}) !== JSON.stringify(marks ?? {});
+    if (JSON.stringify(devices[id] ?? {}) === JSON.stringify(mine) && !marksChanged) return result;
     if (missing) await verifyOrdinaryHistory(settings, fetcher, signal);
     signal?.throwIfAborted();
     devices[id] = mine;
+    if (marksChanged) {
+      snapshot.reviewMarks ??= {};
+      snapshot.reviewMarks[scope] ??= {};
+      snapshot.reviewMarks[scope][id] = marks;
+    }
     validateAtlas(snapshot);
     const encrypted = await encryptHistory(snapshot, settings.recoveryKey);
     const content = encoder.encode(JSON.stringify(encrypted) + '\n');
@@ -174,7 +202,7 @@ export async function syncAtlasHistory(settings, scope, id, getLocal, fetcher = 
       body:JSON.stringify({message:'Sync encrypted Anki quiz history', branch,
         ...(file.sha ? {sha:file.sha} : {}), content:encode(content)}),
     });
-    if (written.ok) return remote;
+    if (written.ok) return result;
     if (written.status !== 409 && !(missing && written.status === 422))
       throw new Error('GitHubに成績を保存できません（' + written.status + '）。');
   }

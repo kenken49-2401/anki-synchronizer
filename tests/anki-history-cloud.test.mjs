@@ -72,3 +72,27 @@ test('invalid encrypted content and disabling before PUT do not write', async ()
     return contents(cloud);
   },c.signal),/abort/i);
 });
+
+test('review flags sync separately and preserve peer marks, original grades and Anki intent boundaries', async () => {
+  const prior = {...cloud, reviewMarks:{[scope]:{[mobile]:{7:{marked:true,updatedAt:90},8:{marked:true,updatedAt:89}}}}};
+  let upload;
+  const result = await syncAtlasHistory(settings,scope,desktop,()=>({[own]:grade}),async (url,opts)=>{
+    if (!opts.method) return contents(prior);
+    assert.equal(JSON.parse(opts.body).sha,'a'.repeat(40));
+    upload = await decryptHistory(JSON.parse(Buffer.from(JSON.parse(opts.body).content,'base64')),settings.recoveryKey);
+    return new Response('{}');
+  },undefined,()=>({7:{marked:false,updatedAt:101}}));
+  assert.equal(result.reviewMarks[7].marked,true);
+  assert.deepEqual(upload.reviewMarks[scope][desktop],{7:{marked:false,updatedAt:101}});
+  assert.deepEqual(upload.reviewMarks[scope][mobile],prior.reviewMarks[scope][mobile]);
+  assert.equal(upload.scopes[scope][desktop][own].correct,true);
+  assert.equal(upload.scopes[scope][desktop][own].syncRequested,undefined);
+  assert.equal(result.events[peer].correct,false);
+});
+
+test('malformed synced review flags fail closed without a put', async () => {
+  await assert.rejects(syncAtlasHistory(settings,scope,desktop,()=>({}),async(url,opts)=>{
+    assert.equal(opts.method,undefined);
+    return contents({...cloud,reviewMarks:{[scope]:{[mobile]:{7:{marked:'yes',updatedAt:90}}}}});
+  },undefined,()=>({})),/形式/);
+});

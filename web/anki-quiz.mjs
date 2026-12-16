@@ -1,5 +1,6 @@
-import { configureQuizCloud, quizCloudSettings, syncAtlasHistory } from "./anki-history-cloud.mjs?v=2";
-import { deckTree, filterCards } from "./stats.mjs";
+import { configureQuizCloud, quizCloudSettings, syncAtlasHistory } from "./anki-history-cloud.mjs?v=3";
+import { combineReviewMarks, needsPracticeReview, makePracticeClock, aggregatePracticeDays } from "./anki-practice-tools.mjs?v=1";
+import { dayKey, deckTree, filterCards } from "./stats.mjs";
 import { decryptPackage, fetchPackage } from "./vault.mjs";
 import { enqueueQuizReview, flushQuizReviews, loadQuizReviewOutbox, loadReviewStatus, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
@@ -110,6 +111,99 @@ function makeDeckPicker(nodes, label) {
   };
 }
 
+// Group checkboxes select exact descendant decks; overlapping group membership
+// never duplicates a card. null is all decks, whereas [] is deliberately empty.
+function makeMultiPracticePicker(nodes, statsFor, scope, onChange, branchState, openDeck) {
+  const root = el("div", undefined, "anki-deck-picker");
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", "出題デッキ");
+  const deckNames = [...nodes.values()].flat().filter(node => node.directCount).map(node => node.name);
+  const selected = new Set(scope ?? deckNames);
+  const choices = [];
+  const actions = el("div", undefined, "atlas-range-actions");
+  function refresh() {
+    for (const {box, keys} of choices) {
+      const count = keys.filter(key => selected.has(key)).length;
+      box.checked = count === keys.length;
+      box.indeterminate = count > 0 && count < keys.length;
+    }
+  }
+  function update() {
+    refresh();
+    onChange(selected.size === deckNames.length ? null : [...selected]);
+  }
+  actions.append(action("全選択", () => { deckNames.forEach(name => selected.add(name)); update(); }),
+    action("選択をクリア", () => { selected.clear(); update(); }));
+  root.append(actions);
+  function checkbox(title, name, keys, includeChildren) {
+    const label = el("label", undefined, "anki-deck-choice");
+    const box = el("input");
+    box.type = "checkbox";
+    box.setAttribute("aria-label", name.replaceAll("::", " / ") + (includeChildren ? "（子デッキを含む）" : ""));
+    box.addEventListener("change", () => {
+      for (const key of keys) box.checked ? selected.add(key) : selected.delete(key);
+      update();
+    });
+    choices.push({box, keys});
+    label.append(box, el("span", title));
+    label.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1";
+    label.firstChild.style.flexShrink = "0";
+    const stats = statsFor?.(name, includeChildren);
+    if (stats?.cards) {
+      const badge = el("span", undefined, "atlas-deck-stats");
+      badge.style.marginInlineStart = "auto";
+      badge.append(el("small", stats.attempts
+        ? `正答率 ${Math.round(stats.correct / stats.attempts * 100)}% · ${stats.answered}/${stats.cards}問`
+        : `未採点 · ${stats.answered}/${stats.cards}問`));
+      const bar = el("progress");
+      bar.max = stats.cards;
+      bar.value = stats.latestCorrect;
+      bar.style.cssText = "display:block;width:100%;height:5px;min-width:70px;margin-top:3px;accent-color:var(--accent)";
+      bar.setAttribute("aria-label", `直近正解 ${stats.latestCorrect} / ${stats.cards}問`);
+      badge.append(bar);
+      label.append(badge);
+    }
+    const row = el("div", undefined, "atlas-range-actions");
+    const practiceButton = action("練習", () => openDeck(title, keys));
+    practiceButton.setAttribute("aria-label", name.replaceAll("::", " / ") + (includeChildren ? "と子デッキ" : "") + "の練習");
+    row.append(label, practiceButton);
+    return row;
+  }
+  function append(container, parent) {
+    for (const node of nodes.get(parent) ?? []) {
+      const name = node.name;
+      const title = name.split("::").at(-1) || "名前なし";
+      if (!nodes.has(name)) {
+        container.append(checkbox(title, name, [name], false));
+        continue;
+      }
+      const group = el("div", undefined, "section-group");
+      const heading = el("div", undefined, "atlas-range-actions");
+      const children = el("div", undefined, "anki-deck-children indented");
+      children.id = "atlas-range-group-" + choices.length;
+      const toggle = action("▸", () => setOpen(children.hidden));
+      toggle.setAttribute("aria-controls", children.id);
+      function setOpen(open) {
+        children.hidden = !open;
+        toggle.textContent = open ? "▾" : "▸";
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-label", title + (open ? "を折りたたむ" : "を展開"));
+        branchState.set(name, open);
+      }
+      setOpen(branchState.get(name) ?? false);
+      const keys = deckNames.filter(key => key === name || key.startsWith(name + "::"));
+      heading.append(toggle, checkbox(title, name, keys, true));
+      if (node.directCount) children.append(checkbox(title + "（このデッキのみ）", name, [name], false));
+      append(children, name);
+      group.append(heading, children);
+      container.append(group);
+    }
+  }
+  append(root, null);
+  refresh();
+  return root;
+}
+
 function deckPracticeStats(snapshot, history) {
   const summary = new Map(), direct = new Map();
   function add(map, name, events) {
@@ -144,19 +238,19 @@ const PRACTICE_FILTERS = [
   ["unseen", "未回答"],
 ];
 
-function matchesPracticeFilter(events, filter, threshold) {
-  const last = events[0];
-  const lastWrong = last?.correct === false && !last.needsReview;
+function matchesPracticeFilter(events, filter, threshold, needsReview) {
+  const last = events.find(event => !event.needsReview);
+  const lastWrong = last?.correct === false;
   switch (filter) {
-    case "answered": return events.length > 0;
+    case "answered": return Boolean(last);
     case "missed": return lastWrong;
-    case "review": return lastWrong || Boolean(last?.needsReview);
+    case "review": return lastWrong || needsReview;
     case "ever-missed": return events.some(event => !event.correct && !event.needsReview);
     case "low": {
       const graded = events.filter(event => !event.needsReview);
       return graded.length > 0 && graded.filter(event => event.correct).length * 100 < threshold * graded.length;
     }
-    case "unseen": return events.length === 0;
+    case "unseen": return !last;
     default: return true;
   }
 }
@@ -267,17 +361,22 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   const reportPicker = makeDeckPicker(nodes, "成績のデッキ");
   let practiceDeck = null;
   let practiceSubdecks = true;
+  let practiceScope = null;
+  const rangeBranchState = new Map();
   let practiceFilter = "all", practiceThreshold = 80;
   let profile, history, selected, revealed = false, busy = false;
   const trail = [];
-  let reviewIndex = null, reviewOpened = null, roundSize = 0;
+  let reviewIndex = null, resultOpener = null, roundSize = 0;
   let roundQueue = [], roundCursor = 0, timerText, timerId;
   let draft = '', started = performance.now(), elapsed = 0, done = 0, right = 0, reviewCount = 0;
+  let draftReview, marks = Object.create(null);
+  const practiceClock = makePracticeClock(), roundClock = makePracticeClock();
   let logLimit = 25;
   let reportFilter = "all";
   let reportLimit = 25;
   let reportDeck = null;
   let reportSubdecks = true;
+  let dailyDeck = "", dailyDate = "";
   let reviewStatus;
   let preview;
   let syncMessage = "";
@@ -294,6 +393,43 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   function rememberProfile(value) {
     profile = value;
     history = quizHistory({...value, events: {...value.cloudEvents, ...value.events}});
+    marks = combineReviewMarks(value.cloudReviewMarks, value.reviewMarks);
+  }
+
+  function practiceNeedsReview(cardId) {
+    return needsPracticeReview(cardId, marks, history.byCard.get(cardId) ?? []);
+  }
+
+  function setPracticeReview(data, cardId, marked) {
+    const merged = combineReviewMarks(data.cloudReviewMarks, data.reviewMarks);
+    const prior = merged[cardId];
+    data.reviewMarks ??= {};
+    data.reviewMarks[cardId] = {marked, updatedAt: Math.max(Date.now(), (prior?.updatedAt ?? 0) + 1)};
+  }
+
+  async function togglePracticeReview(card, button, desired) {
+    if (busy || !live()) return;
+    const marked = desired ?? !practiceNeedsReview(card.id);
+    let saved = false;
+    await run(async () => {
+      const value = await withProfile(snapshot, counts, data => {
+        setPracticeReview(data, card.id, marked);
+        return true;
+      });
+      if (!live()) return;
+      rememberProfile(value);
+      saved = true;
+    });
+    if (saved) {
+      notify(marked ? "要復習を付けました。" : "要復習を解除しました。");
+      const row = button?.dataset.reviewMarkRow;
+      const fromManagement = button?.dataset.reviewMarkCard !== undefined;
+      const restored = fromManagement ? management.querySelector(`[data-review-mark-card="${card.id}"]`) :
+        row === undefined ? practice.querySelector("[data-review-mark-current]") :
+        practice.querySelector(`[data-review-mark-row="${row}"]`);
+      restored?.focus({preventScroll:true});
+      void synchronizeHistory();
+    }
   }
 
   let cloudRunning = false, cloudPending = false;
@@ -318,14 +454,18 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
         const localKey = "anki-atlas:quiz-history-device:v1";
         const device = localStorage.getItem(localKey) || crypto.randomUUID();
         localStorage.setItem(localKey, device);
+        let local;
         const remote = await syncAtlasHistory(settings, scope, device,
-          async () => (await withProfile(snapshot, counts)).events, fetch, controller.signal);
+          async () => (local = await withProfile(snapshot, counts)).events, fetch, controller.signal,
+          () => local?.reviewMarks ?? {});
         if (!live() || controller.signal.aborted || !syncToggle.checked) return;
         // Cache separately. Remote grades must never enter Anki's write queue.
         const updated = await withProfile(snapshot, counts, (data) => {
           if (controller.signal.aborted || !syncToggle.checked) return false;
-          if (JSON.stringify(data.cloudEvents ?? {}) === JSON.stringify(remote)) return false;
-          data.cloudEvents = remote;
+          if (JSON.stringify(data.cloudEvents ?? {}) === JSON.stringify(remote.events) &&
+              JSON.stringify(data.cloudReviewMarks ?? {}) === JSON.stringify(remote.reviewMarks)) return false;
+          data.cloudEvents = remote.events;
+          data.cloudReviewMarks = remote.reviewMarks;
           return true;
         });
         if (live()) {
@@ -399,38 +539,51 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   }
 
   function rankedForDeck() {
-    const deckScope = practiceDeck === null ? snapshot : {
+    const exact = standardAnswer && practiceScope !== null ? new Set(practiceScope) : null;
+    const deckScope = exact ? { ...snapshot, cards: snapshot.cards.filter(card => exact.has(card.deck)) } : practiceDeck === null ? snapshot : {
       ...snapshot, cards: filterCards(snapshot.cards, { decks: [practiceDeck], includeSubdecks: practiceSubdecks }),
     };
     return rankCards(deckScope, profile, history, Date.now());
   }
 
+  function refreshPracticeClock(focused = document.hasFocus()) {
+    if (!standardAnswer) return;
+    const active = Boolean(live() && roundStarted && selected && focused && document.visibilityState !== "hidden");
+    roundClock.running(active);
+    practiceClock.running(active && !revealed && reviewIndex === null);
+  }
+
   function updateTimer() {
     if (!timerText?.isConnected) return;
-    const active = standardAnswer && selected ? Math.max(0, (reviewOpened ?? performance.now()) - started) : 0;
-    const label = "解答時間 " + Math.floor((elapsed + active) / 1000) + "秒";
+    const totalMs = standardAnswer ? roundClock.value() : elapsed;
+    const label = "解答時間 " + Math.floor(totalMs / 1000) + "秒";
     if (timerText.textContent !== label) timerText.textContent = label;
   }
 
   function selectNext() {
     selected = standardAnswer ? roundQueue[roundCursor++] : rankedForDeck().find(({ card }) => !seen.has(card.id));
     revealed = false;
-    reviewIndex = reviewOpened = null;
+    reviewIndex = null;
     draft = '';
+    draftReview = undefined;
     started = performance.now();
+    practiceClock.reset();
+    refreshPracticeClock();
   }
 
   function filteredRound(ranked) {
-    return ranked.filter(({card}) => matchesPracticeFilter(history.byCard.get(card.id) ?? [], practiceFilter, practiceThreshold));
+    return ranked.filter(({card}) => matchesPracticeFilter(history.byCard.get(card.id) ?? [], practiceFilter, practiceThreshold, practiceNeedsReview(card.id)));
   }
 
   function resetRound(ranked = standardAnswer ? filteredRound(rankedForDeck()) : rankedForDeck()) {
     seen.clear();
     trail.length = 0;
+    resultOpener = null;
     roundSize = ranked.length;
     roundQueue = standardAnswer ? ranked : [];
     roundCursor = 0;
     elapsed = done = right = reviewCount = 0;
+    roundClock.reset();
     selectNext();
   }
 
@@ -439,13 +592,14 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
 
   function checkpointPractice() {
     if (!mountedPractice || !standardAnswer || !practiceResume) return;
-    const now = performance.now();
+    practiceClock.running(false);
+    roundClock.running(false);
     practiceResume.current = {
       key, scope, snapshotAt: snapshot.synced_at, roundStarted,
-      practiceDeck, practiceSubdecks, practiceFilter, practiceThreshold,
+      practiceDeck, practiceSubdecks, practiceScope, practiceFilter, practiceThreshold,
       roundQueue, roundCursor, roundSize, selected, seen: [...seen], trail: [...trail],
-      draft, revealed, reviewIndex, elapsed, done, right, reviewCount, pendingAnswer, pendingPause,
-      activeMs: selected ? Math.max(0, (reviewOpened ?? now) - started) : 0,
+      draft, draftReview, revealed, reviewIndex, resultOpener, elapsed, done, right, reviewCount, pendingAnswer, pendingPause,
+      activeMs: selected ? practiceClock.value() : 0, roundMs: roundClock.value(),
     };
   }
 
@@ -453,14 +607,16 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     const saved = practiceResume?.current;
     if (!standardAnswer || !saved || saved.key !== key || saved.scope !== scope ||
         saved.snapshotAt !== snapshot.synced_at) return;
-    ({roundStarted, practiceDeck, practiceSubdecks, practiceFilter, practiceThreshold,
-      roundQueue, roundCursor, roundSize, selected, draft, revealed, reviewIndex,
+    ({roundStarted, practiceDeck, practiceSubdecks, practiceScope, practiceFilter, practiceThreshold,
+      roundQueue, roundCursor, roundSize, selected, draft, draftReview, revealed, reviewIndex,
       elapsed, done, right, reviewCount} = saved);
+    practiceScope ??= null;
+    resultOpener = saved.resultOpener ?? null;
     for (const id of saved.seen) seen.add(id);
     trail.push(...saved.trail);
-    const now = performance.now();
-    started = now - saved.activeMs;
-    reviewOpened = reviewIndex === null ? null : now;
+    practiceClock.reset(saved.activeMs);
+    roundClock.reset(saved.roundMs ?? (elapsed + saved.activeMs));
+    refreshPracticeClock();
     if (saved.pendingAnswer && selected?.card.id === saved.pendingAnswer.cardId &&
         Object.hasOwn(profile.events, saved.pendingAnswer.id)) {
       finishGrade(selected.card, saved.pendingAnswer);
@@ -470,9 +626,21 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (roundStarted && selected) notify("演習の続きから再開しました。");
   }
 
+  const onPracticeFocus = () => { refreshPracticeClock(); updateTimer(); };
+  const onPracticeBlur = () => { refreshPracticeClock(false); updateTimer(); };
+  if (standardAnswer) {
+    window.addEventListener("focus", onPracticeFocus);
+    window.addEventListener("blur", onPracticeBlur);
+    document.addEventListener("visibilitychange", onPracticeFocus);
+  }
   signal?.addEventListener("abort", () => {
     checkpointPractice();
     if (timerId != null) { clearInterval(timerId); timerId = undefined; }
+    if (standardAnswer) {
+      window.removeEventListener("focus", onPracticeFocus);
+      window.removeEventListener("blur", onPracticeBlur);
+      document.removeEventListener("visibilitychange", onPracticeFocus);
+    }
   }, {once: true});
   const rangeDrawer = el("details", undefined, "atlas-range-tree");
   function renderPractice() {
@@ -480,20 +648,24 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     practice.classList.toggle("anki-standard-practice", standardAnswer);
     if (standardAnswer) practice.toggleAttribute("data-answer-open", reviewIndex !== null || revealed || Boolean(draft.trim()));
     const deckStats = standardAnswer && !roundStarted ? deckPracticeStats(snapshot, history) : null;
-    const picker = (!standardAnswer || !roundStarted) && practicePicker(practiceDeck, practiceSubdecks, (name, includeSubdecks) => {
+    const picker = !standardAnswer && practicePicker(practiceDeck, practiceSubdecks, (name, includeSubdecks) => {
       if (busy || !live() || (name === practiceDeck && includeSubdecks === practiceSubdecks)) return;
       practiceDeck = name;
       practiceSubdecks = includeSubdecks;
-      if (!standardAnswer) resetRound();
+      resetRound();
       render();
     }, deckStats);
     if (standardAnswer && !roundStarted) {
       const heading = el("summary");
-      heading.append(el("strong", "範囲"), el("span", practiceDeck === null
-        ? "すべてのデッキ" : practiceDeck.replaceAll("::", " / "), "muted"));
-      rangeDrawer.replaceChildren(heading, picker);
-      const ranked = rankedForDeck();
-      let matching = filteredRound(ranked);
+      const rangeSummary = el("span", "", "muted");
+      heading.append(el("strong", "範囲"), rangeSummary);
+      const multiplePicker = makeMultiPracticePicker(nodes, deckStats, practiceScope, scope => {
+        if (busy || !live()) return;
+        practiceScope = scope;
+        updateFilter();
+      }, rangeBranchState, openDeck);
+      rangeDrawer.replaceChildren(heading, multiplePicker);
+      let matching;
       const filterLabel = el("label", "出題条件");
       const filterField = el("select");
       for (const [value, label] of PRACTICE_FILTERS) filterField.append(new Option(label, value));
@@ -515,20 +687,84 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       });
       const status = el("span", "", "muted");
       status.setAttribute("role", "status");
-      const start = action("演習を始める", () => {
-        if (busy || !live() || !matching.length) return;
+      const preview = el("details");
+      const previewList = el("ul", undefined, "results");
+      preview.append(el("summary", "対象の問題を見る"), previewList);
+      function populatePreview() {
+        if (!preview.open) return;
+        previewList.replaceChildren();
+        let offset = 0;
+        const more = el("li");
+        more.append(action("さらに表示", () => fill()));
+        function fill() {
+          more.remove();
+          for (const {card} of matching.slice(offset, offset + 100)) {
+            const row = el("li", undefined, "row result-row");
+            const events = history.byCard.get(card.id) ?? [];
+            row.append(el("span", description(card), "stat-name"),
+              el("span", events.length ? rateText(quizRate(profile, card.id, events)) : "未回答", "muted"));
+            previewList.append(row);
+          }
+          offset += 100;
+          if (offset < matching.length) previewList.append(more);
+        }
+        fill();
+      }
+      preview.addEventListener("toggle", populatePreview);
+      function beginPractice(picks) {
+        if (busy || !live() || !picks.length) return;
         roundStarted = true;
-        resetRound(matching);
+        resetRound(picks);
         render();
         const prompt = practice.querySelector(".prompt");
         prompt?.focus({ preventScroll: true });
         prompt?.scrollIntoView({ block: "nearest" });
-      }, true);
+      }
+      function openDeck(title, keys) {
+        const decks = new Set(keys);
+        const scope = {...snapshot, cards: snapshot.cards.filter(card => decks.has(card.deck))};
+        const picks = rankCards(scope, profile, history, Date.now());
+        const last = [], ever = [];
+        for (const entry of picks) {
+          const events = (history.byCard.get(entry.card.id) ?? []).filter(event => !event.needsReview);
+          const marked = practiceNeedsReview(entry.card.id);
+          if (!events.length || marked || !events[0].correct) last.push(entry);
+          if (!events.length || marked || events.some(event => !event.correct)) ever.push(entry);
+        }
+        const dialog = el("dialog", undefined, "panel");
+        const heading = el("h2", title + " の練習方法");
+        heading.id = "atlas-deck-practice-dialog";
+        dialog.setAttribute("aria-labelledby", heading.id);
+        dialog.append(heading);
+        const controls = el("div", undefined, "atlas-range-actions");
+        function option(label, deckPicks, primary) {
+          const button = action(`${label}（${deckPicks.length}問）`, () => {
+            dialog.close();
+            beginPractice(deckPicks);
+          }, primary);
+          button.disabled = !deckPicks.length;
+          controls.append(button);
+        }
+        option("前回不正解・未回答・要復習", last, Boolean(last.length));
+        option("一度以上不正解・未回答・要復習", ever, false);
+        option("すべて", picks, !last.length);
+        controls.append(action("戻る", () => dialog.close()));
+        dialog.append(controls);
+        dialog.addEventListener("close", () => dialog.remove(), {once: true});
+        practice.append(dialog);
+        dialog.showModal();
+      }
+      const start = action("演習を始める", () => beginPractice(matching), true);
       function updateFilter() {
         practiceFilter = filterField.value;
         practiceThreshold = Number(thresholdField.value);
         thresholdLabel.hidden = practiceFilter !== "low";
-        matching = filteredRound(ranked);
+        matching = filteredRound(rankedForDeck());
+        rangeSummary.textContent = practiceScope === null ? "すべてのデッキ"
+          : practiceScope.length ? `${practiceScope.length}デッキを選択中` : "未選択";
+        preview.hidden = !matching.length;
+        if (preview.hidden) preview.open = false;
+        populatePreview();
         status.textContent = matching.length ? `対象 ${matching.length} 問` : "条件に合う問題がありません";
         start.disabled = !matching.length;
         for (const [id, button] of chips) {
@@ -544,7 +780,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       const controls = el("div", undefined, "atlas-range-actions");
       controls.append(status, start);
       const setup = el("section", undefined, "atlas-range-setup");
-      setup.append(el("h2", "絞り込み練習"), rangeDrawer, shortcuts, fields, el("small", "正答率は演習で採点した回答のみ。バーは直近で正解した問題の割合。", "muted"), controls);
+      setup.append(el("h2", "絞り込み練習"), rangeDrawer, shortcuts, fields, el("small", "正答率は演習で採点した回答のみ。バーは直近で正解した問題の割合。", "muted"), controls, preview);
       practice.replaceChildren(setup);
       return;
     }
@@ -556,7 +792,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     const changeRange = action("範囲を変更", () => {
       roundStarted = false;
       rangeDrawer.open = false;
-      reviewIndex = reviewOpened = null;
+      reviewIndex = null;
       revealed = false;
       draft = "";
       render();
@@ -595,12 +831,15 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       return;
     }
     if (!selected) {
-      if (standardAnswer ? trail.length : rankedForDeck().length) {
+      if (standardAnswer && trail.length) {
+        renderPracticeResult(changeRange);
+        return;
+      }
+      if (rankedForDeck().length) {
         const completed = el("p", "この一巡の出題が終わりました。");
         completed.tabIndex = -1;
         completed.dataset.quizComplete = "";
         practice.append(completed, action("もう一巡する", () => { resetRound(); render(); }, true));
-        if (standardAnswer && trail.length) practice.append(reviewActions());
       } else {
         practice.append(el("p", "現在出題できるカードがありません。"));
       }
@@ -671,14 +910,17 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   function openHistory(index) {
     if (busy || !live()) return;
     if (index !== null && !trail[index]) return;
-    if (index !== null && reviewIndex === null) reviewOpened = performance.now();
-    if (index === null && reviewOpened !== null) {
-      started += performance.now() - reviewOpened;
-      reviewOpened = null;
-    }
+    if (!selected && reviewIndex === null && index !== null) resultOpener = index;
+    const origin = !selected && index === null ? resultOpener : null;
     reviewIndex = index;
+    if (index === null) resultOpener = null;
+    refreshPracticeClock();
     render();
-    focusPrompt();
+    const returnButton = origin === null ? null : practice.querySelector(`[data-quiz-review-index="${origin}"]`);
+    if (returnButton && !returnButton.disabled) {
+      returnButton.focus({preventScroll:true});
+      returnButton.scrollIntoView({block:"nearest"});
+    } else focusPrompt();
   }
 
   function focusPrompt() {
@@ -687,8 +929,77 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     anchor?.scrollIntoView({block:"nearest"});
   }
 
+  const isResultMiss = row => row.correct !== null &&
+    ((row.correct === false && !row.needsReview) || practiceNeedsReview(row.card.id));
+
+  function renderPracticeResult(changeRange) {
+    const heading = el("h2", "練習結果");
+    heading.tabIndex = -1;
+    heading.dataset.quizComplete = "";
+    const rows = el("ol", undefined, "results quiz-result-list");
+    const misses = trail.flatMap((row, i) => isResultMiss(row) ? [i] : []);
+    const retryQueue = () => {
+      const relevant = new Set(misses.map(i => trail[i].card.id));
+      const available = new Map(rankCards({...snapshot, cards:snapshot.cards.filter(card => relevant.has(card.id))},
+        profile, history, Date.now()).map(row => [row.card.id, row]));
+      return misses.map(i => available.get(trail[i].card.id)).filter(Boolean);
+    };
+    const options = el("div", undefined, "atlas-range-actions");
+    if (misses.length) options.append(action("誤答を順に見る", () => openHistory(misses[0])));
+    const count = retryQueue().length;
+    if (count) options.append(action(`間違えた・要復習の${count}問を練習`, () => {
+      if (busy || !live()) return;
+      const next = retryQueue();
+      if (!next.length) return;
+      resetRound(next); render(); focusPrompt();
+    }, true));
+    options.append(action("問題一覧に戻る", () => changeRange.click()));
+    trail.forEach((outcome, index) => {
+      const row = el("li", undefined, "quiz-result-row");
+      const state = outcome.correct === null || outcome.needsReview ? "unanswered" : outcome.correct ? "correct" : "wrong";
+      const status = {correct:"○ 正解", wrong:"× 不正解", unanswered:"未回答"}[state];
+      const mark = el("span", status, "quiz-result-mark");
+      mark.dataset.result = state;
+      const caption = el("div", undefined, "quiz-result-caption");
+      caption.append(el("strong", `${index + 1}問目`), mark);
+      if (outcome.correct !== null && practiceNeedsReview(outcome.card.id)) {
+        const flag = el("span", "要復習", "quiz-result-mark");
+        flag.dataset.result = "review";
+        caption.append(flag);
+      }
+      caption.append(el("span", outcome.card.front?.trim().slice(0, 100) || outcome.card.deck, "quiz-result-prompt"));
+      const actions = el("div", undefined, "quiz-result-actions");
+      const view = action("問題を見る", () => openHistory(index));
+      view.className = "secondary quiz-result-review";
+      view.dataset.quizReviewIndex = String(index);
+      view.setAttribute("aria-label", `${index + 1}問目の問題を見る`);
+      view.disabled = outcome.correct === null;
+      actions.append(view);
+      if (outcome.correct !== null) {
+        const marked = practiceNeedsReview(outcome.card.id);
+        const markButton = action(marked ? "要復習を解除" : "要復習", () => togglePracticeReview(outcome.card, markButton));
+        markButton.className = "secondary";
+        markButton.dataset.reviewMarkRow = String(index);
+        markButton.setAttribute("aria-pressed", String(marked));
+        markButton.setAttribute("aria-label", `${index + 1}問目の${marked ? "要復習を解除" : "要復習を付ける"}`);
+        actions.append(markButton);
+      }
+      row.append(caption, actions); rows.append(row);
+    });
+    const duration = roundClock.value();
+    const minutes = Math.floor(duration / 60000), seconds = Math.floor(duration / 1000) % 60;
+    practice.append(heading, el("p", `${Math.round(100 * right / trail.length)}% · ${right} / ${trail.length}問正解`),
+      el("p", `所要時間 ${minutes ? minutes + "分" : ""}${seconds}秒`), options, el("h3", "問題ごとの結果"), rows);
+  }
+
   function reviewActions() {
     const actions = el("div", undefined, "quiz-actions");
+    if (reviewIndex !== null && !selected) {
+      const nextWrong = trail.findIndex((r, i) => i > reviewIndex && isResultMiss(r));
+      if (nextWrong >= 0) actions.append(action("次の誤答へ", () => openHistory(nextWrong), true));
+      actions.append(action("結果一覧に戻る", () => openHistory(null)));
+      return actions;
+    }
     const previousIndex = reviewIndex === null ? trail.length - 1 : reviewIndex - 1;
     if (previousIndex >= 0) {
       const back = action("前の問題", () => openHistory(previousIndex));
@@ -705,7 +1016,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   }
 
   function leaveStandardCard(card, correct = null, needsReview = false) {
-    if (correct === null) elapsed += Math.max(0, performance.now() - started);
+    if (correct === null) elapsed += practiceClock.value();
     trail.push({card, correct, needsReview, draft, revealed, position: seen.size + 1});
     seen.add(card.id);
     selectNext();
@@ -846,7 +1157,29 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     no.className = "secondary";
     const review = action("要復習", () => grade(card, false, true));
     review.className = "secondary";
-    grades.append(yes, no, review);
+    grades.append(yes, no);
+    if (standardAnswer) {
+      const initialMark = (previous ? undefined : draftReview) ?? practiceNeedsReview(card.id);
+      const applyLabel = (button, value) => {
+        button.textContent = value ? "要復習を解除" : "要復習";
+        button.setAttribute("aria-pressed", String(value));
+      };
+      if (!previous || previous.correct !== null) {
+        const flag = action("", () => {
+          if (busy || !live()) return;
+          if (previous) void togglePracticeReview(card, flag);
+          else {
+            draftReview = !((draftReview ?? practiceNeedsReview(card.id)));
+            applyLabel(flag, draftReview);
+          }
+        });
+        flag.className = "secondary";
+        flag.dataset.reviewMarkCurrent = "";
+        applyLabel(flag, initialMark);
+        if (previous) example.append(flag);
+        else grades.append(flag);
+      }
+    } else grades.append(review);
     example.append(grades);
     example.hidden = !showAnswer;
     grades.hidden = Boolean(previous);
@@ -860,6 +1193,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       if (previous || revealed || busy || !live() || selected?.card !== card) return;
       draft = input.value;
       revealed = true;
+      refreshPracticeClock();
       renderPractice();
       bindMedia();
       const answer = practice.querySelector(".anki-standard .explanation");
@@ -874,6 +1208,9 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     const feedback = el("p", previous?.needsReview ? "要復習として記録しました。" : previous?.correct === null ? "この問題は採点していません。" : previous?.correct ? "正解として記録しました。" : "不正解として記録しました。", "feedback");
     feedback.hidden = !previous;
     if (previous?.correct !== null) feedback.dataset.result = previous?.needsReview ? "review" : previous?.correct ? "correct" : "wrong";
+    if (previous && previous.correct !== null && practiceNeedsReview(card.id)) {
+      feedback.append(el("span", " · 要復習", "muted"));
+    }
     const progressView = el("div", undefined, "quiz-progress");
     const track = el("div", undefined, "quiz-track");
     track.setAttribute("role", "progressbar");
@@ -975,12 +1312,17 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (busy || !live() || selected?.card !== card || reviewIndex !== null) return;
     let saved = false;
     const event = { id: crypto.randomUUID(), cardId: card.id, reviewVersion: card.review_version ?? null,
-      answeredAt: Date.now(), correct, elapsedMs: Math.max(0, Math.round(performance.now() - started)),
+      answeredAt: Date.now(), correct, elapsedMs: Math.max(0, Math.round(standardAnswer ? practiceClock.value() : performance.now() - started)),
       ...(needsReview ? {needsReview: true} : writeable && cardVersions?.has(card.id) ? {syncRequested: true} : {}) };
     preview = null;
     pendingAnswer = event;
+    const marked = standardAnswer ? draftReview : undefined;
     await run(async () => {
-      const value = await withProfile(snapshot, counts, (data) => recordAnswer(data, event));
+      const value = await withProfile(snapshot, counts, (data) => {
+        if (!recordAnswer(data, event)) return false;
+        if (marked !== undefined) setPracticeReview(data, card.id, marked);
+        return true;
+      });
       if (!live()) return;
       rememberProfile(value);
       finishGrade(card, event);
@@ -1028,6 +1370,72 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (live()) pendingPause = undefined;
   }
 
+  function renderPracticeDays(open) {
+    const panel = el("details");
+    panel.open = open;
+    panel.append(el("summary", "日別の記録"));
+    function init() {
+      if (!panel.open || panel.children.length > 1) return;
+      const filter = el("select");
+      filter.setAttribute("aria-label", "日別のデッキ");
+      filter.append(new Option("全デッキ", ""));
+      for (const deck of deckTree(snapshot.cards)) filter.append(new Option(deck.name.replaceAll("::", " / "), deck.name));
+      filter.value = dailyDeck;
+      const zone = snapshot.source.timezone || "Asia/Tokyo";
+      const date = el("input");
+      date.type = "date";
+      date.setAttribute("aria-label", "記録の日付");
+      date.max = dayKey(Date.now(), zone);
+      date.value = dailyDate || date.max;
+      const nav = el("div", undefined, "atlas-range-actions");
+      const stats = el("p", undefined, "muted");
+      stats.setAttribute("role", "status");
+      const chart = el("div", undefined, "atlas-practice-days");
+      function shift(key, offset) {
+        const d = new Date(key + "T12:00:00Z");
+        d.setUTCDate(d.getUTCDate() + offset);
+        return d.toISOString().slice(0, 10);
+      }
+      const prev = action("前の7日間", () => {date.value = shift(date.value, -7); update();});
+      const next = action("次の7日間", () => {date.value = [shift(date.value, 7), date.max].sort()[0]; update();});
+      const today = action("今日", () => {date.value = date.max; update();});
+      nav.append(filter, prev, date, next, today);
+      function update() {
+        if (!date.value || !date.validity.valid) date.value = date.max;
+        dailyDate = date.value;
+        dailyDeck = filter.value;
+        const days = aggregatePracticeDays(history.events, time => dayKey(time, zone), id => {
+          if (!dailyDeck) return true;
+          const deck = cards.get(id)?.deck;
+          return deck === dailyDeck || Boolean(deck?.startsWith(dailyDeck + "::"));
+        });
+        const d = days.get(dailyDate);
+        next.disabled = today.disabled = dailyDate === date.max;
+        stats.textContent = d ? `解いた問題 ${d.cards.size}問 · 解答時間 ${Math.round(d.ms / 1000)}秒 · 正答率 ${Math.round(d.correct / d.attempts * 100)}%（${d.correct}/${d.attempts}回）· 平均 ${(d.ms / d.attempts / 1000).toFixed(1)}秒` : "この日の回答記録はありません";
+        const dates = Array.from({length:7}, (_, i) => shift(dailyDate, i - 6));
+        const max = Math.max(1, ...dates.map(key => days.get(key)?.cards.size ?? 0));
+        chart.replaceChildren();
+        for (const key of dates) {
+          const count = days.get(key)?.cards.size ?? 0;
+          const bar = el("progress");
+          bar.max = max; bar.value = count;
+          const button = action("", () => {date.value = key; update(); chart.querySelector('[aria-pressed="true"]')?.focus();});
+          button.setAttribute("aria-label", key + " " + count + "問");
+          button.setAttribute("aria-pressed", String(key === dailyDate));
+          button.append(el("small", key.slice(5).replace("-", "/")), bar, el("small", count + "問"));
+          chart.append(button);
+        }
+      }
+      date.addEventListener("change", update);
+      filter.addEventListener("change", update);
+      panel.append(nav, stats, chart, el("small", "演習で採点した分だけ。Anki本体の回答と要復習の付け外しは別集計。", "muted"));
+      update();
+    }
+    panel.addEventListener("toggle", init);
+    init();
+    return panel;
+  }
+
   function renderManagement() {
     const open = [...management.querySelectorAll(":scope > details")].map((element) => element.open);
     const paused = snapshot.cards.filter((card) => profile.paused[card.id]);
@@ -1071,7 +1479,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     const label = el("label", "表示するカード ");
     const filter = el("select");
     filter.append(new Option("すべて", "all"), new Option("前回不正解", "wrong"),
-      new Option("クイズ未回答", "new"), new Option("出題休止中", "paused"));
+      new Option("要復習", "review"), new Option("クイズ未回答", "new"), new Option("出題休止中", "paused"));
     filter.value = reportFilter;
     filter.addEventListener("change", () => {
       reportFilter = filter.value;
@@ -1091,14 +1499,34 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     const deckCards = reportDeck === null ? snapshot.cards :
       filterCards(snapshot.cards, { decks: [reportDeck], includeSubdecks: reportSubdecks });
     const matches = deckCards.filter((card) => {
-      const last = history.byCard.get(card.id)?.[0];
+      const last = history.byCard.get(card.id)?.find(event => !event.needsReview);
       return reportFilter === "all" || (reportFilter === "wrong" && last?.correct === false) ||
-        (reportFilter === "new" && !last) || (reportFilter === "paused" && profile.paused[card.id]);
+        (reportFilter === "review" && practiceNeedsReview(card.id)) || (reportFilter === "new" && !last) ||
+        (reportFilter === "paused" && profile.paused[card.id]);
     });
     const rows = el("ul");
     for (const card of matches.slice(0, reportLimit)) {
       const quiz = quizRate(profile, card.id, history.byCard.get(card.id) ?? []);
-      rows.append(el("li", `${description(card)} · クイズ${quiz.initial ? "（Anki初期値）" : ""} ${rateText(quiz)} · Anki ${rateText(counts.get(card.id))}`));
+      const row = el("li", undefined, "atlas-range-actions");
+      const marked = practiceNeedsReview(card.id);
+      row.append(el("span", `${description(card)} · クイズ${quiz.initial ? "（Anki初期値）" : ""} ${rateText(quiz)} · Anki ${rateText(counts.get(card.id))}`));
+      if (standardAnswer && mode !== "stats" && !card.suspended && card.queue >= 0 &&
+          !profile.paused[card.id] && hasSides(card)) {
+        const launch = action("解く", () => {
+          if (busy || !live()) return;
+          roundStarted = true;
+          resetRound([{card}]); render(); focusPrompt();
+        });
+        launch.setAttribute("aria-label", `カード ${card.id} を解く`);
+        row.append(launch);
+      }
+      if (standardAnswer && (history.byCard.has(card.id) || marked)) {
+        const flag = action(marked ? "要復習を解除" : "要復習", () => togglePracticeReview(card, flag));
+        flag.dataset.reviewMarkCard = String(card.id);
+        flag.setAttribute("aria-pressed", String(marked));
+        row.append(flag);
+      }
+      rows.append(row);
     }
     results.append(el("p", `${matches.length}枚`), rows);
     if (matches.length > reportLimit) results.append(action("カードをさらに表示", () => {
@@ -1106,6 +1534,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       renderManagement();
     }));
     management.append(pauses, unsupported, logs, results);
+    if (standardAnswer) management.append(renderPracticeDays(Boolean(open[4])));
   }
 
   async function currentCandidates() {
@@ -1192,6 +1621,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   }
 
   function render() {
+    refreshPracticeClock();
     if (mode !== "stats") renderPractice();
     root.toggleAttribute("data-round-active", standardAnswer && roundStarted && Boolean(selected));
     // Keep the exercise focused. Building the card-management lists on each
