@@ -25,7 +25,7 @@ import { createNoteEditor } from "./note-editor.mjs";
 import { noteFingerprint } from "./note-edits.mjs";
 import { watchUpdates } from "./updates.mjs";
 import { observeCardMedia } from "./card-media.mjs";
-import { mountAnkiQuiz } from "./anki-quiz.mjs?v=5";
+import { mountAnkiQuiz } from "./anki-quiz.mjs?v=6";
 import { clearReviewGuards, configureReviewToken, loadHiddenReviews, removeReviewToken, requestAnkiSync, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
   tagRequest,
@@ -965,10 +965,13 @@ function selectedCards() {
     dueTimezone: zone, dueRollover: rollover}, state.stats.byCard);
   return groupSelectedCards(cards).flatMap((g) => g.cards);
 }
-function renderStudyCard(c, index) {
+function cardAccuracyMarkup(c) {
   const s = state.stats.byCard.get(c.id);
   const accuracy = s?.count ? Math.round((s.correct / s.count) * 100) : null;
-  return `<article class="study-card"><div class="study-card-main"><span class="card-index">${String(index).padStart(2, "0")}</span><div class="card-content"><div class="card-meta"><span>${esc(c.deck)}</span><span>·</span><span>${esc(c.model)}</span>${c.suspended ? '<span class="suspended">休止中</span>' : ""}</div><div class="card-question rich-card">${cardHTML(c, "front")}</div><div class="card-tags">${c.tags.map((t) => `<button data-tag="${esc(t)}"># ${esc(t.replaceAll("::", " / "))}</button>`).join("")}</div></div><div class="card-accuracy"><strong class="${accuracy === null ? "muted" : accuracy < 70 ? "needs-practice" : ""}">${accuracy === null ? "—" : accuracy + "%"}</strong><span>${s?.count || 0} 回回答</span><span>累計 ${minutes(s?.time || 0)} 分</span></div></div>${noteEditor.button(c)}${tagEditor(c)}<button class="answer-toggle" data-answer="${c.id}" aria-expanded="${state.expanded.has(c.id)}" aria-controls="answer-${c.id}">${state.expanded.has(c.id) ? "答えを隠す" : "答えを見る"}${icon("chevron", 13)}</button><div class="answer-content" id="answer-${c.id}" ${state.expanded.has(c.id) ? "" : "hidden"}><span>ANSWER</span><div class="rich-card">${cardHTML(c, "back")}</div>${
+  return `<div class="card-accuracy"><strong class="${accuracy === null ? "muted" : accuracy < 70 ? "needs-practice" : ""}">${accuracy === null ? "—" : accuracy + "%"}</strong><span>${s?.count || 0} 回回答</span><span>累計 ${minutes(s?.time || 0)} 分</span></div>`;
+}
+function renderStudyCard(c, index) {
+  return `<article class="study-card"><div class="study-card-main"><span class="card-index">${String(index).padStart(2, "0")}</span><div class="card-content"><div class="card-meta"><span>${esc(c.deck)}</span><span>·</span><span>${esc(c.model)}</span>${c.suspended ? '<span class="suspended">休止中</span>' : ""}</div><div class="card-question rich-card">${cardHTML(c, "front")}</div><div class="card-tags">${c.tags.map((t) => `<button data-tag="${esc(t)}"># ${esc(t.replaceAll("::", " / "))}</button>`).join("")}</div></div>${cardAccuracyMarkup(c)}</div>${noteEditor.button(c)}${tagEditor(c)}<button class="answer-toggle" data-answer="${c.id}" aria-expanded="${state.expanded.has(c.id)}" aria-controls="answer-${c.id}">${state.expanded.has(c.id) ? "答えを隠す" : "答えを見る"}${icon("chevron", 13)}</button><div class="answer-content" id="answer-${c.id}" ${state.expanded.has(c.id) ? "" : "hidden"}><span>ANSWER</span><div class="rich-card">${cardHTML(c, "back")}</div>${
     Object.entries(c.fields || {}).length > 2
       ? `<details><summary>すべてのフィールド</summary>${Object.entries(
           c.fields,
@@ -1081,7 +1084,7 @@ function bindView() {
     practiceLifecycle = new AbortController();
     const key = state.masterKey;
     mountAnkiQuiz(quiz, {
-      snapshot: state.baseSnapshot, key, cardHTML, bindMedia, autoSync: !state.demo, standardAnswer: true, cloudHistory: !state.demo, signal: practiceLifecycle.signal,
+      snapshot: state.baseSnapshot, key, cardHTML, bindMedia, cardAccuracyMarkup, autoSync: !state.demo, standardAnswer: true, cloudHistory: !state.demo, signal: practiceLifecycle.signal,
       isCurrent: () => state.masterKey === key,
       notify: toast,
     });

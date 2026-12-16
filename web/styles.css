@@ -3001,3 +3001,44 @@ button.heat-cell:focus-visible {
 :root[data-theme="dark"] .anki-standard .primary { background: var(--answer-fill); color: var(--answer-accent-dark); }
 :root[data-theme="dark"] .anki-standard .primary:enabled:hover { background: var(--answer-fill-hover); }
 :root[data-theme="dark"] .anki-standard .exam-fields input { background: var(--answer-paper); color: var(--answer-ink); border-color: var(--answer-line); }
+
+.anki-standard-accuracy { flex: none; text-align: end; }
+.anki-standard-accuracy > small.muted { font-size: .7rem; }
+.anki-standard-accuracy .card-accuracy { padding: 0; min-width: 0; }
+.anki-standard .quiz-actions > button:only-child { flex: 0 1 auto; }
+@media (max-width: 580px) {
+  .anki-standard .quiz-actions > button:only-child { min-width: 94px; }
+}
+/* The quiz's scope disclosure + target count + explicit start, in Atlas. */
+.anki-standard-practice .atlas-range-setup {
+  display: grid;
+  gap: 14px;
+  max-width: 680px;
+  margin-inline: auto;
+  padding: clamp(16px, 4vw, 25px);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--surface, #fff);
+}
+.anki-standard-practice .atlas-range-setup h2 { margin: 0; }
+.anki-standard-practice .atlas-range-tree {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding-inline: 12px;
+}
+.anki-standard-practice .atlas-range-tree > summary {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 3fr) auto;
+  align-items: center;
+  min-height: 44px;
+  gap: 12px;
+}
+.anki-standard-practice .atlas-range-tree > summary span { text-align: right; overflow-wrap: anywhere; }
+.anki-standard-practice .atlas-range-tree > summary::after { content: "▾"; }
+.anki-standard-practice .atlas-range-tree[open] > summary::after { content: "▴"; }
+.anki-standard-practice .atlas-range-tree .anki-deck-picker { padding: 8px 0 12px; }
+.anki-standard-practice .atlas-range-tree .anki-deck-picker > p:first-child { display: none; }
+.anki-standard-practice .atlas-range-tree .anki-deck-choice { text-align: start; }
+.anki-standard-practice .atlas-range-tree .anki-deck-choice[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.anki-standard-practice .atlas-range-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
