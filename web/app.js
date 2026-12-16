@@ -25,7 +25,7 @@ import { createNoteEditor } from "./note-editor.mjs";
 import { noteFingerprint } from "./note-edits.mjs";
 import { watchUpdates } from "./updates.mjs";
 import { observeCardMedia } from "./card-media.mjs";
-import { mountAnkiQuiz } from "./anki-quiz.mjs?v=9";
+import { mountAnkiQuiz } from "./anki-quiz.mjs?v=10";
 import { clearReviewGuards, configureReviewToken, loadHiddenReviews, removeReviewToken, requestAnkiSync, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
   tagRequest,
@@ -613,8 +613,10 @@ function syncLabel() {
 }
 
 let practiceLifecycle;
+const practiceResume = {current: null};
 function login(message = "") {
   practiceLifecycle?.abort();
+  practiceResume.current = null;
   $("#app").innerHTML =
     `<div class="login-layout"><section class="login-story"><a class="brand" href="./"><span class="brand-mark">A</span>Anki <strong>Atlas</strong></a><div><span class="eyebrow">YOUR LEARNING, CONNECTED</span><h1>学びを、<br>ひとつの景色に。</h1><p>散らばったカードをタグで整理。<br>積み重ねた学習を、見えるかたちに。</p><div class="story-cards"><div>${icon("tag", 24)}<b>タグでつながる知識</b><span>カードを横断して、まとめて読む。</span></div><div>${icon("chart", 24)}<b>毎日の、小さな前進</b><span>正解率と学習時間を振り返る。</span></div></div></div><small>Made for your Anki collection.</small></section><main class="login-main"><div class="login-box"><span class="eyebrow">WELCOME BACK</span><h2>あなたの学習スペースへ</h2><p class="muted">閲覧パスワードで、このブラウザー内だけで復号</p><form id="login-form"><label for="password">パスワード</label><input id="password" name="password" type="password" autocomplete="current-password" required placeholder="ダッシュボードのパスワード"><label class="remember-login"><input id="remember-device" type="checkbox" checked>この端末では次回から自動ログイン</label><p id="login-error" class="error" role="alert">${esc(message)}</p><button class="button primary wide" type="submit">ログイン ${icon("arrow", 17)}</button></form><div class="login-divider"><span>まずは雰囲気を見たい方へ</span></div><a class="button subtle wide" href="?demo=1">デモを見てみる ${icon("arrow", 17)}</a><p class="login-note">パスワードはサーバーへ送信しません。<br>共有端末では自動ログインをオフにしてください。<br>AnkiWebのパスワードは入力しないでください。</p></div></main></div>`;
   if (
@@ -1085,6 +1087,7 @@ function bindView() {
     const key = state.masterKey;
     mountAnkiQuiz(quiz, {
       snapshot: state.baseSnapshot, key, cardHTML, bindMedia, cardAccuracyMarkup, autoSync: !state.demo, standardAnswer: true, cloudHistory: !state.demo, signal: practiceLifecycle.signal,
+      practiceResume,
       isCurrent: () => state.masterKey === key,
       notify: toast,
     });
@@ -1462,7 +1465,8 @@ watchUpdates({
   safe: () =>
     !state.busy &&
     !state.tagBusy &&
-    !$("#anki-quiz[aria-busy]") &&
+    !$("#anki-quiz[aria-busy], #anki-quiz[data-round-active]") &&
+    !(state.view !== "quiz" && practiceResume.current?.roundStarted && practiceResume.current?.selected) &&
     !$("#anki-quiz [data-answer-open]") &&
     !noteEditor.unsafe &&
     !(state.tagStorageError && state.tagChanges.size) &&
@@ -1483,6 +1487,8 @@ watchUpdates({
 });
 
 function lockSession() {
+  practiceLifecycle?.abort();
+  practiceResume.current = null;
   state.masterKey = null;
   revokeMediaURLs(state.mediaURLs);
   state.snapshot = null;
