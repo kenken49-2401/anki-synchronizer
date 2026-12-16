@@ -25,7 +25,7 @@ import { createNoteEditor } from "./note-editor.mjs";
 import { noteFingerprint } from "./note-edits.mjs";
 import { watchUpdates } from "./updates.mjs";
 import { observeCardMedia } from "./card-media.mjs";
-import { mountAnkiQuiz } from "./anki-quiz.mjs?v=4";
+import { mountAnkiQuiz } from "./anki-quiz.mjs?v=5";
 import { clearReviewGuards, configureReviewToken, loadHiddenReviews, removeReviewToken, requestAnkiSync, submitAutomaticReview } from "./review-auto.mjs?v=4";
 import {
   tagRequest,
@@ -1081,7 +1081,7 @@ function bindView() {
     practiceLifecycle = new AbortController();
     const key = state.masterKey;
     mountAnkiQuiz(quiz, {
-      snapshot: state.baseSnapshot, key, cardHTML, bindMedia, autoSync: !state.demo, signal: practiceLifecycle.signal,
+      snapshot: state.baseSnapshot, key, cardHTML, bindMedia, autoSync: !state.demo, standardAnswer: true, cloudHistory: !state.demo, signal: practiceLifecycle.signal,
       isCurrent: () => state.masterKey === key,
       notify: toast,
     });
@@ -1460,6 +1460,7 @@ watchUpdates({
     !state.busy &&
     !state.tagBusy &&
     !$("#anki-quiz[aria-busy]") &&
+    !$("#anki-quiz [data-answer-open]") &&
     !noteEditor.unsafe &&
     !(state.tagStorageError && state.tagChanges.size) &&
     !document.querySelector("dialog[open]") &&
