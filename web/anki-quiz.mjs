@@ -737,7 +737,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     label.append(input);
     const check = el("button", "解答を表示", "primary");
     check.type = "submit";
-    const unknown = action("分からない", () => grade(card, false));
+    const unknown = action("分からない", revealAnswer);
     unknown.className = "secondary unknown";
     const answerActions = el("div", undefined, "answer-actions");
     answerActions.append(check, unknown);
@@ -766,9 +766,8 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       draft = input.value;
       practice.toggleAttribute("data-answer-open", Boolean(draft.trim()));
     });
-    form.addEventListener("submit", event => {
-      event.preventDefault();
-      if (previous || check.disabled || busy || !live()) return;
+    function revealAnswer() {
+      if (previous || revealed || busy || !live() || selected?.card !== card) return;
       draft = input.value;
       revealed = true;
       renderPractice();
@@ -776,6 +775,10 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       const answer = practice.querySelector(".anki-standard .explanation");
       answer?.scrollIntoView({ block: "nearest" });
       answer?.querySelector("button")?.focus({preventScroll: true});
+    }
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      revealAnswer();
     });
     form.append(fieldset, example);
     const feedback = el("p", previous?.needsReview ? "要復習として記録しました。" : previous?.correct === null ? "この問題は採点していません。" : previous?.correct ? "正解として記録しました。" : "不正解として記録しました。", "feedback");
