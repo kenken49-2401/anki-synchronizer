@@ -72,6 +72,8 @@ def test_build_version_covers_code_not_private_data_and_busts_module_caches(tmp_
     assert f'content="{one}"' in (site / 'index.html').read_text()
     assert f'./app.js?v={one}' in (site / 'index.html').read_text()
     assert f'./vault.mjs?v={one}' in (site / 'app.js').read_text()
+    assert f'./anki-quiz.mjs?v={one}' in (site / 'app.js').read_text()
+    assert f'./anki-practice-tools.mjs?v={one}' in (site / 'anki-quiz.mjs').read_text()
     data['cards'][0]['tags'].append('private-tag-not-public')
     pages_site.build_site(data, PASSWORD, site)
     assert json.loads((site / pages_site.BUILD_FILE).read_text())["version"] == one

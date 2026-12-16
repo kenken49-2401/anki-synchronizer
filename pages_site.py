@@ -231,7 +231,7 @@ def write_public_assets(output: Path, *, setup_pending: bool = False) -> None:
     for name, content in assets.items():
         if name.endswith((".html", ".js", ".mjs", ".css")):
             text = content.decode("utf-8").replace("__ATLAS_BUILD__", version)
-            text = re.sub(r'(["\'])\./([A-Za-z0-9_.-]+\.(?:mjs|js|css))\1',
+            text = re.sub(r'(["\'])\./([A-Za-z0-9_.-]+\.(?:mjs|js|css))(?:\?v=[A-Za-z0-9_.-]+)?\1',
                           lambda m: m[1] + './' + m[2] + '?v=' + version + m[1], text)
             content = text.encode("utf-8")
         _atomic_write(output / name, content)
