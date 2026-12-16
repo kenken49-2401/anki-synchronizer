@@ -169,7 +169,7 @@ const timestamp = (ms) => new Date(ms).toLocaleString("ja-JP", { dateStyle: "med
 const description = (card) => `${card.deck} · ${card.front?.trim().slice(0, 64) || "図・書式付きカード"} · #${card.id}`;
 const sameSource = (a, b) => a.source.kind === b.source.kind && a.source.profile === b.source.profile;
 
-export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAccuracyMarkup, isCurrent, notify, mode = "all", autoSync = false, standardAnswer = false, cloudHistory = false, signal }) {
+export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAccuracyMarkup, isCurrent, notify, mode = "all", autoSync = false, standardAnswer = false, cloudHistory = false, signal, practiceResume }) {
   if (!key) {
     root.replaceChildren(el("p", "Ankiクイズは閲覧パスワードでログインすると利用できます。"));
     return;
@@ -434,7 +434,46 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     selectNext();
   }
 
-  let roundStarted = !standardAnswer;
+  let roundStarted = !standardAnswer, mountedPractice = false;
+  let pendingAnswer, pendingPause;
+
+  function checkpointPractice() {
+    if (!mountedPractice || !standardAnswer || !practiceResume) return;
+    const now = performance.now();
+    practiceResume.current = {
+      key, scope, snapshotAt: snapshot.synced_at, roundStarted,
+      practiceDeck, practiceSubdecks, practiceFilter, practiceThreshold,
+      roundQueue, roundCursor, roundSize, selected, seen: [...seen], trail: [...trail],
+      draft, revealed, reviewIndex, elapsed, done, right, reviewCount, pendingAnswer, pendingPause,
+      activeMs: selected ? Math.max(0, (reviewOpened ?? now) - started) : 0,
+    };
+  }
+
+  function restorePractice() {
+    const saved = practiceResume?.current;
+    if (!standardAnswer || !saved || saved.key !== key || saved.scope !== scope ||
+        saved.snapshotAt !== snapshot.synced_at) return;
+    ({roundStarted, practiceDeck, practiceSubdecks, practiceFilter, practiceThreshold,
+      roundQueue, roundCursor, roundSize, selected, draft, revealed, reviewIndex,
+      elapsed, done, right, reviewCount} = saved);
+    for (const id of saved.seen) seen.add(id);
+    trail.push(...saved.trail);
+    const now = performance.now();
+    started = now - saved.activeMs;
+    reviewOpened = reviewIndex === null ? null : now;
+    if (saved.pendingAnswer && selected?.card.id === saved.pendingAnswer.cardId &&
+        Object.hasOwn(profile.events, saved.pendingAnswer.id)) {
+      finishGrade(selected.card, saved.pendingAnswer);
+    } else if (saved.pendingPause === selected?.card.id && selected && profile.paused[selected.card.id]) {
+      leaveStandardCard(selected.card);
+    }
+    if (roundStarted && selected) notify("演習の続きから再開しました。");
+  }
+
+  signal?.addEventListener("abort", () => {
+    checkpointPractice();
+    if (timerId != null) { clearInterval(timerId); timerId = undefined; }
+  }, {once: true});
   const rangeDrawer = el("details", undefined, "atlas-range-tree");
   function renderPractice() {
     const title = el("h2", "練習");
@@ -830,6 +869,15 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (draining) queuedDrain = true;
     else void drain();
   }
+  function finishGrade(card, event) {
+    done++;
+    right += Number(event.correct);
+    reviewCount += Number(Boolean(event.needsReview));
+    elapsed += event.elapsedMs;
+    if (standardAnswer) leaveStandardCard(card, event.correct, Boolean(event.needsReview));
+    else { seen.add(card.id); selectNext(); }
+  }
+
   async function grade(card, correct, needsReview = false) {
     if (busy || !live() || selected?.card !== card || reviewIndex !== null) return;
     let saved = false;
@@ -837,20 +885,18 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       answeredAt: Date.now(), correct, elapsedMs: Math.max(0, Math.round(performance.now() - started)),
       ...(needsReview ? {needsReview: true} : writeable && cardVersions?.has(card.id) ? {syncRequested: true} : {}) };
     preview = null;
+    pendingAnswer = event;
     await run(async () => {
       const value = await withProfile(snapshot, counts, (data) => recordAnswer(data, event));
       if (!live()) return;
       rememberProfile(value);
-      done++;
-      right += Number(correct);
-      reviewCount += Number(needsReview);
-      elapsed += event.elapsedMs;
-      if (standardAnswer) leaveStandardCard(card, correct, needsReview);
-      else { seen.add(card.id); selectNext(); }
+      finishGrade(card, event);
+      pendingAnswer = undefined;
       if (!standardAnswer) progress.textContent = correct ? "正解をクイズ履歴に保存しました。" : "不正解をクイズ履歴に保存しました。";
       saved = true;
     });
     if (live()) {
+      pendingAnswer = undefined;
       if (standardAnswer) focusPrompt();
       else buttonsFirstFocus();
       if (saved) {
@@ -870,7 +916,9 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   }
 
   async function changePause(card, paused) {
+    if (busy || !live()) return;
     preview = null;
+    pendingPause = paused && standardAnswer && selected?.card === card ? card.id : undefined;
     await run(async () => {
       const value = await withProfile(snapshot, counts, (data) => {
         if (paused) data.paused[card.id] = true;
@@ -884,6 +932,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       else if (paused || !selected) selectNext();
       progress.textContent = paused ? "出題を休止しました。「出題休止中」から復帰できます。" : "出題を再開しました。";
     });
+    if (live()) pendingPause = undefined;
   }
 
   function renderManagement() {
@@ -1051,6 +1100,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
 
   function render() {
     if (mode !== "stats") renderPractice();
+    root.toggleAttribute("data-round-active", standardAnswer && roundStarted && Boolean(selected));
     // Keep the exercise focused. Building the card-management lists on each
     // answer is expensive for large decks and serves no purpose mid-round.
     const inQuestion = standardAnswer && roundStarted && Boolean(selected);
@@ -1067,6 +1117,8 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (mode !== "practice") reviewStatus = await loadReviewStatus(key).catch(() => undefined);
     if (!live()) return;
     if (!standardAnswer) selectNext();
+    else restorePractice();
+    mountedPractice = true;
     if (writeable) gradeDrain();
     void synchronizeHistory();
     progress.textContent = `公開データ更新 ${timestamp(Date.parse(snapshot.synced_at))} · クイズ履歴はこの端末に暗号化保存`;
