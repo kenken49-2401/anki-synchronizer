@@ -65,7 +65,8 @@ export function quizHistory(profile) {
 
 export function quizRate(profile, cardId, events) {
   if (!events.length) return { ...profile.baseline[cardId], initial: true };
-  return { correct: events.filter((event) => event.correct).length, total: events.length, initial: false };
+  const graded = events.filter(event => !event.needsReview);
+  return { correct: graded.filter((event) => event.correct).length, total: graded.length, initial: false };
 }
 
 export function rankCards(snapshot, profile, history, now) {
@@ -109,7 +110,7 @@ export function writebackCandidates(snapshot, profile, history, guards, now) {
   const rows = [];
   for (const card of snapshot.cards) {
     const event = history.byCard.get(card.id)?.[0];
-    if (!event || !activeCard(card) || !hasSides(card) || profile.paused[card.id] ||
+    if (!event || event.needsReview || !activeCard(card) || !hasSides(card) || profile.paused[card.id] ||
         !/^[a-f0-9]{64}$/.test(card.review_version ?? "") || event.reviewVersion !== card.review_version ||
         guards.pending.get(card.id) === card.review_version || guards.quizAttempts.has(reviewKey(card))) continue;
     rows.push({ card, event, rating: event.correct ? "good" : "again" });

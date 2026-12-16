@@ -119,8 +119,8 @@ export async function configureQuizCloud(settings, fetcher = fetch, signal) {
 }
 
 export function publicEvents(events) {
-  return Object.fromEntries(Object.entries(events).map(([id, {cardId, answeredAt, correct, elapsedMs}]) =>
-    [id, {id, cardId, answeredAt, correct, elapsedMs}]));
+  return Object.fromEntries(Object.entries(events).map(([id, {cardId, answeredAt, correct, elapsedMs, needsReview}]) =>
+    [id, {id, cardId, answeredAt, correct, elapsedMs, ...(needsReview ? {needsReview: true} : {})}]));
 }
 
 const emptyAtlas = () => ({format:'anki-atlas-history',version:1,scopes:{}});
@@ -138,6 +138,7 @@ function validateAtlas(value) {
         if (++eventCount > 30000 || !uuid.test(id) || !object(e) || id !== e.id ||
             !Number.isSafeInteger(e.cardId) || e.cardId <= 0 || typeof e.correct !== 'boolean' ||
             !Number.isSafeInteger(e.answeredAt) || e.answeredAt <= 0 ||
+            (e.needsReview !== undefined && (e.needsReview !== true || e.correct)) ||
             !Number.isSafeInteger(e.elapsedMs) || e.elapsedMs < 0) fail();
       }
     }
