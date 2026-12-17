@@ -119,53 +119,64 @@ function makeMultiPracticePicker(nodes, statsFor, scope, onChange, branchState, 
   root.setAttribute("aria-label", "出題デッキ");
   const deckNames = [...nodes.values()].flat().filter(node => node.directCount).map(node => node.name);
   const selected = new Set(scope ?? deckNames);
-  const choices = [];
-  const actions = el("div", undefined, "atlas-range-actions");
+  const choices = [], rows = [], branches = [];
+  const tools = el("div", undefined, "atlas-deck-tools");
+  const searchLabel = el("label", "デッキを検索", "atlas-deck-search");
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = "デッキ名で検索";
+  search.setAttribute("autocomplete", "off");
+  searchLabel.append(search);
+  const actions = el("div", undefined, "atlas-deck-bulk");
+  const countLabel = el("span", "", "muted atlas-deck-count");
+  const tree = el("div", undefined, "atlas-deck-list");
+  const empty = el("p", "該当するデッキがありません", "muted atlas-deck-empty");
+  empty.hidden = true;
   function refresh() {
     for (const {box, keys} of choices) {
       const count = keys.filter(key => selected.has(key)).length;
       box.checked = count === keys.length;
       box.indeterminate = count > 0 && count < keys.length;
     }
+    countLabel.textContent = `${selected.size} / ${deckNames.length} デッキ選択中`;
   }
   function update() {
     refresh();
     onChange(selected.size === deckNames.length ? null : [...selected]);
   }
-  actions.append(action("全選択", () => { deckNames.forEach(name => selected.add(name)); update(); }),
+  actions.append(countLabel, action("全選択", () => { deckNames.forEach(name => selected.add(name)); update(); }),
     action("選択をクリア", () => { selected.clear(); update(); }));
-  root.append(actions);
+  tools.append(searchLabel, actions);
+  root.append(tools, tree, empty);
   function checkbox(title, name, keys, includeChildren) {
-    const label = el("label", undefined, "anki-deck-choice");
+    const label = el("label", undefined, "atlas-deck-label");
     const box = el("input");
     box.type = "checkbox";
-    box.setAttribute("aria-label", name.replaceAll("::", " / ") + (includeChildren ? "（子デッキを含む）" : ""));
+    const path = name.replaceAll("::", " / ");
+    box.setAttribute("aria-label", path + (includeChildren ? "（子デッキを含む）" : ""));
     box.addEventListener("change", () => {
       for (const key of keys) box.checked ? selected.add(key) : selected.delete(key);
       update();
     });
     choices.push({box, keys});
-    label.append(box, el("span", title));
-    label.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1";
-    label.firstChild.style.flexShrink = "0";
+    label.append(box, el("span", title, "atlas-deck-name"));
     const stats = statsFor?.(name, includeChildren);
     if (stats?.cards) {
-      const badge = el("span", undefined, "atlas-deck-stats");
-      badge.style.marginInlineStart = "auto";
+      const badge = el("span", undefined, "atlas-deck-metrics");
       badge.append(el("small", stats.attempts
         ? `正答率 ${Math.round(stats.correct / stats.attempts * 100)}% · ${stats.answered}/${stats.cards}問`
         : `未採点 · ${stats.answered}/${stats.cards}問`));
       const bar = el("progress");
       bar.max = stats.cards;
       bar.value = stats.latestCorrect;
-      bar.style.cssText = "display:block;width:100%;height:5px;min-width:70px;margin-top:3px;accent-color:var(--accent)";
       bar.setAttribute("aria-label", `直近正解 ${stats.latestCorrect} / ${stats.cards}問`);
       badge.append(bar);
       label.append(badge);
     }
-    const row = el("div", undefined, "atlas-range-actions");
+    const row = el("div", undefined, "atlas-deck-row");
     const practiceButton = action("練習", () => openDeck(title, keys));
-    practiceButton.setAttribute("aria-label", name.replaceAll("::", " / ") + (includeChildren ? "と子デッキ" : "") + "の練習");
+    practiceButton.classList.add("atlas-deck-quick");
+    practiceButton.setAttribute("aria-label", path + (includeChildren ? "と子デッキ" : "") + "の練習");
     row.append(label, practiceButton);
     return row;
   }
@@ -174,32 +185,56 @@ function makeMultiPracticePicker(nodes, statsFor, scope, onChange, branchState, 
       const name = node.name;
       const title = name.split("::").at(-1) || "名前なし";
       if (!nodes.has(name)) {
-        container.append(checkbox(title, name, [name], false));
+        const row = checkbox(title, name, [name], false);
+        rows.push({row, name});
+        container.append(row);
         continue;
       }
-      const group = el("div", undefined, "section-group");
-      const heading = el("div", undefined, "atlas-range-actions");
-      const children = el("div", undefined, "anki-deck-children indented");
+      const group = el("div", undefined, "atlas-deck-group");
+      const children = el("div", undefined, "atlas-deck-children");
       children.id = "atlas-range-group-" + choices.length;
-      const toggle = action("▸", () => setOpen(children.hidden));
+      const toggle = action("▸", () => setOpen(children.hidden, true));
+      toggle.classList.add("atlas-deck-toggle");
       toggle.setAttribute("aria-controls", children.id);
-      function setOpen(open) {
+      function setOpen(open, remember = false) {
         children.hidden = !open;
         toggle.textContent = open ? "▾" : "▸";
         toggle.setAttribute("aria-expanded", String(open));
         toggle.setAttribute("aria-label", title + (open ? "を折りたたむ" : "を展開"));
-        branchState.set(name, open);
+        if (remember && !search.value.trim()) branchState.set(name, open);
       }
       setOpen(branchState.get(name) ?? false);
       const keys = deckNames.filter(key => key === name || key.startsWith(name + "::"));
-      heading.append(toggle, checkbox(title, name, keys, true));
-      if (node.directCount) children.append(checkbox(title + "（このデッキのみ）", name, [name], false));
+      const heading = checkbox(title, name, keys, true);
+      heading.classList.add("atlas-deck-parent");
+      heading.prepend(toggle);
+      if (node.directCount) {
+        const row = checkbox(title + "（このデッキのみ）", name, [name], false);
+        rows.push({row, name});
+        children.append(row);
+      }
       append(children, name);
+      branches.push({group, name, keys, setOpen});
       group.append(heading, children);
       container.append(group);
     }
   }
-  append(root, null);
+  function normalize(value) {
+    return value.normalize("NFKC").toLocaleLowerCase("ja").replaceAll("::", " ");
+  }
+  search.addEventListener("input", () => {
+    const terms = normalize(search.value).trim().split(/\s+/u).filter(Boolean);
+    const match = name => terms.every(term => normalize(name).includes(term));
+    const visible = deckNames.filter(match);
+    const visibleKeys = new Set(visible);
+    for (const {row, name} of rows) row.hidden = !visibleKeys.has(name);
+    for (const {group, name, keys, setOpen} of branches) {
+      group.hidden = !keys.some(key => visibleKeys.has(key));
+      setOpen(terms.length ? !group.hidden : (branchState.get(name) ?? false));
+    }
+    empty.hidden = visible.length !== 0;
+  });
+  append(tree, null);
   refresh();
   return root;
 }
@@ -658,7 +693,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (standardAnswer && !roundStarted) {
       const heading = el("summary");
       const rangeSummary = el("span", "", "muted");
-      heading.append(el("strong", "範囲"), rangeSummary);
+      heading.append(el("strong", "出題デッキ"), rangeSummary);
       const multiplePicker = makeMultiPracticePicker(nodes, deckStats, practiceScope, scope => {
         if (busy || !live()) return;
         practiceScope = scope;
