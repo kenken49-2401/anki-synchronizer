@@ -839,8 +839,10 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       const { card } = selected;
       const menu = el("details", undefined, "atlas-range-tree");
       const extras = el("div", undefined, "atlas-range-actions");
+      const skip = action("問題を飛ばす", () => { if (!busy && live() && selected?.card === card) { leaveStandardCard(card); render(); focusPrompt(); } });
+      skip.title = "採点せず、未回答のまま次へ";
+      top.append(skip);
       extras.append(
-        action("スキップ", () => { if (!busy && live() && selected?.card === card) { leaveStandardCard(card); render(); focusPrompt(); } }),
         action("しばらく出さない", () => changePause(card, true))
       );
       menu.append(el("summary", "カードの操作"), extras);
@@ -973,11 +975,12 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     heading.dataset.quizComplete = "";
     const rows = el("ol", undefined, "results quiz-result-list");
     const misses = trail.flatMap((row, i) => isResultMiss(row) ? [i] : []);
-    const retryQueue = () => {
-      const relevant = new Set(misses.map(i => trail[i].card.id));
+    const skipped = trail.flatMap((row, i) => row.correct === null ? [i] : []);
+    const retryQueue = (indexes = misses) => {
+      const relevant = new Set(indexes.map(i => trail[i].card.id));
       const available = new Map(rankCards({...snapshot, cards:snapshot.cards.filter(card => relevant.has(card.id))},
         profile, history, Date.now()).map(row => [row.card.id, row]));
-      return misses.map(i => available.get(trail[i].card.id)).filter(Boolean);
+      return indexes.map(i => available.get(trail[i].card.id)).filter(Boolean);
     };
     const options = el("div", undefined, "atlas-range-actions");
     if (misses.length) options.append(action("誤答を順に見る", () => openHistory(misses[0])));
@@ -988,6 +991,11 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       if (!next.length) return;
       resetRound(next); render(); focusPrompt();
     }, true));
+    const pending = retryQueue(skipped);
+    if (pending.length) options.append(action("未回答の" + pending.length + "問を練習", () => {
+      if (busy || !live()) return;
+      resetRound(pending); render(); focusPrompt();
+    }));
     options.append(action("問題一覧に戻る", () => changeRange.click()));
     trail.forEach((outcome, index) => {
       const row = el("li", undefined, "quiz-result-row");
@@ -1008,7 +1016,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       view.className = "secondary quiz-result-review";
       view.dataset.quizReviewIndex = String(index);
       view.setAttribute("aria-label", `${index + 1}問目の問題を見る`);
-      view.disabled = outcome.correct === null;
+      // All cards in this round can be revisited, including unanswered ones.
       actions.append(view);
       if (outcome.correct !== null) {
         const marked = practiceNeedsReview(outcome.card.id);
@@ -1023,7 +1031,8 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     });
     const duration = roundClock.value();
     const minutes = Math.floor(duration / 60000), seconds = Math.floor(duration / 1000) % 60;
-    practice.append(heading, el("p", `${Math.round(100 * right / trail.length)}% · ${right} / ${trail.length}問正解`),
+    const graded = done - reviewCount;
+    practice.append(heading, el("p", (graded ? Math.round(100 * right / graded) + "%" : "未採点") + ` · ${right} / ${graded}問正解` + (skipped.length ? ` · 未回答 ${skipped.length}問` : "")),
       el("p", `所要時間 ${minutes ? minutes + "分" : ""}${seconds}秒`), options, el("h3", "問題ごとの結果"), rows);
   }
 
