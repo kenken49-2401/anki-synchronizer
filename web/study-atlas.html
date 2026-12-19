@@ -1572,7 +1572,8 @@ function paperGuideTime(value){
 function appendPaperResult(cell,row,name,state,recorded,reference,difficulty,expectedMinutes){
   const score=recorded.score??reference?.score;
   const minutes=recorded.minutes??reference?.minutes;
-  const resultText=(Number.isFinite(score)?score+'点':'')+(Number.isFinite(minutes)?'('+minutes+'m)':'');
+  const estimated=row.subject==='英語'&&row.exam==='東京大学 前期'?row.englishAllocation?.[name]?.max:null;
+  const resultText=(Number.isFinite(score)?score+(Number.isInteger(estimated)?'/'+estimated:'')+'点':Number.isInteger(estimated)?'配点 '+estimated+'点':'')+(Number.isFinite(minutes)?'('+minutes+'m)':'');
   const isReference=(Number.isFinite(score)&&recorded.score==null)||(Number.isFinite(minutes)&&recorded.minutes==null);
   const line=el('div','','difficulty-line');
   if(['A','B','C','D','D#'].includes(difficulty)){
@@ -1943,6 +1944,8 @@ function renderPapers(){
  const lateMath=exam.value==='東京大学 後期'&&subject.value==='数学';
  const cols=lateMath?(entries.some(row=>row.year<2008)?['1','2','3']:['1','2']):paperQuestionColumns(subject.value);
  if(!lateMath)for(const row of entries)for(const name of [...Object.keys(row.statuses||{}),...Object.keys(row.tagsByQuestion||{}),...Object.keys(row.resultsByQuestion||{}),...Object.keys(row.commentsByQuestion||{})])if(!cols.includes(name))cols.push(name);
+ const showEnglishC=entries.some(row=>row.subject==='英語' && row.englishAllocation?.['1C']);
+ if(showEnglishC&&!cols.includes('1C'))cols.splice(cols.indexOf('1B')+1,0,'1C');
  const table=$('#paperTable');
  table.style.setProperty('--paper-question-count',Math.max(1,cols.length));
  const head=el('thead',''),h=el('tr','');for(const t of ['年度',...cols]){const cell=el('th',t);cell.scope='col';h.append(cell)}head.append(h);
@@ -1954,7 +1957,7 @@ function renderPapers(){
  tr.append(year);
  const rowCols=paperRowColumns(row);
  for(const name of cols){
- if(lateMath&&!rowCols.includes(name)){tr.append(el('td','—','muted'));continue}
+ if((showEnglishC&&name==='1C'&&!row.englishAllocation?.['1C'])||(lateMath&&!rowCols.includes(name))){tr.append(el('td','—','muted'));continue}
  const td=el('td','','paper-cell');
  const linked=paperScoreQuestion(record,name,rowCols);
  const state=effectivePaperState(row,name,linked);
@@ -1996,7 +1999,7 @@ function renderPapers(){
  body.append(tr)}
  if(!entries.length){const tr=el('tr',''),td=el('td',emptyMessage);td.colSpan=cols.length+1;tr.append(td);body.append(tr)}table.replaceChildren(head,body);applyPaperFilters();
  if(paperTopicIndex.open)renderPaperTopicIndex();
- $('#paperReference').textContent=lateMath?'1990〜2007年度は数学、2008〜2015年度は総合科目Ⅱです。難易度・目安時間は出典を確認できた場合のみ表示します。':subject.value==='数学'&&exam.value==='東京大学 前期'?'※は「数学(前期)」の参考値です。時間は別の取組の記録の場合があります。':subject.value==='理科'?'※は「理科過去問」シートの年度別参考値です。大学・試験名は自動では照合しません。':'';
+ $('#paperReference').textContent=entries.some(row=>row.subject==='英語'&&row.englishAllocation)?'英語の配点は自己採点用の推定値です。得点を記録すると「得点／配点」で表示します。':lateMath?'1990〜2007年度は数学、2008〜2015年度は総合科目Ⅱです。難易度・目安時間は出典を確認できた場合のみ表示します。':subject.value==='数学'&&exam.value==='東京大学 前期'?'※は「数学(前期)」の参考値です。時間は別の取組の記録の場合があります。':subject.value==='理科'?'※は「理科過去問」シートの年度別参考値です。大学・試験名は自動では照合しません。':'';
  $('#paperSummary').textContent=total?'全'+total+'問 · 解いた '+done+'問 · 要復習 '+review+'問 · 未着手 '+(total-done-review)+'問':emptyMessage;
 }
 $('#paperExam').onchange=()=>{ $('#paperSubject').replaceChildren();renderPapers() };
