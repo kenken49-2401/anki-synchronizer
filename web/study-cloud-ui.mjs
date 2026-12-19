@@ -124,7 +124,7 @@ resumeConnection();
 window.addEventListener('online',()=>{if(!ready && hasPending())resumeConnection()});
 
 import {readPrivateChemAnalysis} from './study-github-storage.mjs';
-import {installChemAnalysis} from './study-chem-analysis.mjs';
+import {installChemAnalysis} from './study-chem-analysis.mjs?v=1';
 const clearChemAnalysis=installChemAnalysis(q('#classViewLabel'),async()=>{
   if(!ready||!token||legacySession)throw Error('「設定」からいつものGitHubアカウントに接続して、もう一度開いてください。');
   const epoch=generation,credentials=token,analysis=await readPrivateChemAnalysis(credentials);
