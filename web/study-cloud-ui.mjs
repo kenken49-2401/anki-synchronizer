@@ -122,3 +122,13 @@ q("#cloudReload").onclick=async()=>{if(!token){status("記憶した接続があ�
 async function resumeConnection(){const started=generation;try{const record=await restoreConnection();if(!record||generation!==started){if(generation===started)status(hasPending()?'端末に未同期の変更があります。設定からGitHubに接続してください。':'GitHub未接続です。設定から接続すると自動同期できます。');return}const owner=await binding(record.token);checkOwner(owner);remembered=true;legacySession=record.repository!=='study-atlas-data';const remote=await readStudyData(config,record.token,record.key);if(generation!==started)return;activeBinding=owner;token=record.token;key=record.key;sha=record.sha;q('#rememberConnection').checked=true;const local=window.studyBridge.get();if(remote.found&&!hasPending()&&!hasLocalWork(local)){if(!window.studyBridge.replace(remote.data))throw Error('GitHubの記録を端末に保存できません。');sha=remote.sha;legacySession=false;ready=true;await rememberConnection();status('GitHubの記録を読み込み、接続を復元しました。');return}if(remote.found&&!hasPending()&&JSON.stringify({...local,schema_version:1})!==JSON.stringify({...remote.data,schema_version:1}))markPending();if(remote.sha!==record.sha){ready=true;status('GitHub に新しい変更があります。「GitHubに保存」を押すと端末の変更との統合を試みます。');if(hasPending())queueDataSync();return}ready=true;q('#rememberConnection').checked=true;status("この端末の接続を復元しました。変更は自動で同期します。");if(hasPending())queueDataSync()}catch{if(generation===started)status("記憶した接続を復元できません。study-atlas-data に読み書き可能なトークンで接続してください。")}}
 resumeConnection();
 window.addEventListener('online',()=>{if(!ready && hasPending())resumeConnection()});
+
+import {readPrivateChemAnalysis} from './study-github-storage.mjs';
+import {installChemAnalysis} from './study-chem-analysis.mjs';
+const clearChemAnalysis=installChemAnalysis(q('#classViewLabel'),async()=>{
+  if(!ready||!token||legacySession)throw Error('「設定」からいつものGitHubアカウントに接続して、もう一度開いてください。');
+  const epoch=generation,credentials=token,analysis=await readPrivateChemAnalysis(credentials);
+  if(!ready||generation!==epoch||token!==credentials)throw Error('接続が切り替わりました。もう一度開いてください。');
+  return analysis;
+});
+for(const id of ['#cloudDisconnect','#cloudConnect'])q(id)?.addEventListener('click',clearChemAnalysis,true);

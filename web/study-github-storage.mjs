@@ -155,3 +155,12 @@ export async function writePrivateStudy(token,data,sha,fetchImpl=fetch,connected
   const result=await r.json(); if(!/^[a-f0-9]{40}$/.test(result.content?.sha||'')) throw Error('保存結果を確認できません。');
   return result.content.sha;
 }
+
+// Supplementary read-only dataset: private repository visibility is verified before access.
+export async function readPrivateChemAnalysis(token,fetchImpl=fetch){
+  await verifyPrivate(token,fetchImpl);
+  const response=await fetchImpl(repo+'/contents/study-data/chem-zemi-analysis.json?ref=main',{headers:privateHeaders(token),cache:'no-store',redirect:'error'});
+  if(!response.ok)throw Error('化学の分析データを読み込めません（HTTP '+response.status+'）。');
+  const b=await response.json();if(b.type!=='file'||b.encoding!=='base64'||typeof b.content!=='string'||b.content.length>2*1024*1024)throw Error('分析データの形式を確認できません。');
+  const text=atob(b.content.replace(/\s/g,''));return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(text,c=>c.charCodeAt(0))));
+}
