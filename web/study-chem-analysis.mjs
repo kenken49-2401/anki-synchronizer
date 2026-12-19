@@ -34,7 +34,7 @@ export function installChemAnalysis(host, load){
   .chem-comparison p{line-height:1.48;margin:.4rem 0}.chem-comparison h3{margin:1.15rem 0 .45rem;line-height:1.25}.chem-comparison h4{margin:0;font-size:.97rem}
   .chem-comparison .chem-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:.6rem;list-style:none;padding:0;margin:.5rem 0}
   .chem-comparison .chem-card,.chem-comparison .chem-fold,.chem-comparison .chem-insight{min-width:0;padding:.7rem;background:var(--cc);border:1px solid var(--cb);border-radius:.75rem}
-  .chem-comparison .chem-card{padding:.75rem}.chem-comparison .chem-caption{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35rem;margin-bottom:.4rem}
+  #scores .chem-comparison .chem-card{display:block;padding:.75rem}.chem-comparison .chem-caption{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35rem;margin-bottom:.4rem}
   .chem-comparison .chem-badge{display:inline-block;padding:.22rem .45rem;border-radius:.4rem;background:var(--ca);font-size:.75rem;font-weight:700;color:var(--cm)}
   .chem-comparison .chem-up{color:var(--cup);background:var(--cup-bg)}.chem-comparison .chem-down{color:var(--cdn);background:var(--cdn-bg)}
   .chem-comparison .chem-line{margin:.35rem 0;font-size:.85rem}.chem-line>div:first-child{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 .4rem}
@@ -43,7 +43,7 @@ export function installChemAnalysis(host, load){
   .chem-comparison .chem-track div{height:100%;background:currentColor;border-radius:1rem}
   .chem-comparison .chem-note,.chem-comparison .chem-status,.chem-comparison small{font-size:.77rem;color:var(--cm)}
   .chem-comparison .chem-note{margin-top:.42rem}.chem-comparison .chem-meta summary{font-size:.78rem;color:var(--cm);font-weight:500}
-  .chem-comparison .chem-jump{margin-top:.38rem;width:100%;background:var(--ca);color:inherit;border:1px solid var(--cb);border-radius:.55rem;padding:.45rem;font-size:.85rem}
+  #scores .chem-comparison button.chem-jump{margin-top:.38rem;width:100%;background:var(--ca);color:inherit;border:1px solid var(--cb);border-radius:.55rem;padding:.45rem;font-size:.85rem}
   .chem-comparison .chem-insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:.55rem;margin:.4rem 0}
   .chem-comparison .chem-insight{border-inline-start:.24rem solid var(--cb)}.chem-comparison .chem-insight[data-t=review]{border-inline-start-color:var(--cdn)}.chem-comparison .chem-insight[data-t=strength]{border-inline-start-color:var(--cup)}
   .chem-comparison .chem-insight h4{margin-top:.4rem}.chem-comparison .chem-insight p{font-size:.86rem}
