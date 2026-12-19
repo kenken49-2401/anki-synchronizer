@@ -45,7 +45,7 @@ export function installChemAnalysis(host, load){
       for(const t of data.insights.caveats??[])panel.append(node('p',t));body.append(panel);
     }
     const controls=node('div');controls.className='chem-filters';body.append(node('h3','小問別の比較'),controls);
-    function field(label,e){const l=node('label',label);l.append(e);controls.append(l);return e;}
+    function field(label,e){e.setAttribute('aria-label',label);const l=node('label',label);l.append(e);controls.append(l);return e;}
     const round=field('回',node('select'));option(round,'すべて','');for(const r of data.rounds)option(round,r.round,r.round);
     const subset=field('表示する項目',node('select'));for(const [label,key] of [['すべて',''],['本人・クラスの両方あり','both'],['クラス平均未満','below'],['未確認項目あり','missing']])option(subset,label,key);
     const keyword=field('分野・設問で絞る',node('input'));keyword.type='search';keyword.placeholder='例：浸透圧';
