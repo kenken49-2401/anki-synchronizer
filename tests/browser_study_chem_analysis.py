@@ -27,8 +27,25 @@ def test_chem_comparison():
         page.evaluate("location.hash='data'");page.locator('#cloudToken').fill('synthetic-placeholder');page.locator('#cloudConnect').click()
         page.wait_for_function("!document.querySelector('#cloudToken').value || /接続|読み込/.test(document.querySelector('#cloudStatus').textContent)")
         page.evaluate("location.hash='scores'");panel.locator('summary').click()
-        panel.get_by_text('6/10点（60%）').wait_for();panel.get_by_text('4/8名（50%）').wait_for()
-        panel.get_by_label('表示する項目').select_option('below');assert panel.locator('ol').last.locator('li').count()==1
+        panel.get_by_text('6/10点（60%）').wait_for()
+        assert panel.locator('.chem-fold[open]').count()==0
+        assert '4/8名' not in panel.inner_text()
+        panel.get_by_role('button',name='例の小問を確認').click()
+        panel.get_by_text('第1問 · 2項目',exact=True).click()
+        panel.get_by_text('満点者 4/8名（50%）').wait_for()
+        assert panel.get_by_text('本人',exact=True).count()==3
+        assert '平均より下' in panel.inner_text()
+        assert '未確認' in panel.inner_text()
+        for theme in ['light','dark']:
+            page.evaluate('(theme)=>document.documentElement.dataset.theme=theme',theme)
+            for width in [320,375,390,1280]:
+                page.set_viewport_size(dict(width=width,height=800))
+                assert panel.evaluate("e=>e.scrollWidth <= e.clientWidth+2")
+                assert panel.get_by_label('回',exact=True).bounding_box()['height']>=44
+                assert not panel.evaluate("e=>[...e.querySelectorAll('strong')].some(n=>n.offsetWidth>0&&n.getBoundingClientRect().right>e.getBoundingClientRect().right)")
+            page.set_viewport_size(dict(width=390,height=840))
+            if os.environ.get('CHEM_QA_PNG'): panel.screenshot(path=f'/tmp/chem-after-{theme}.png')
+        panel.get_by_label('表示する項目').select_option('below');assert panel.locator('.chem-fold .chem-card').count()==1
         panel.get_by_label('分野・設問で絞る').fill('不存在');assert '0項目' in panel.text_content()
         assert panel.evaluate("e=>e.scrollWidth <= e.clientWidth+2")
         page.evaluate("location.hash='data'");page.locator('#cloudDisconnect').click();assert not panel.locator('ol').count()
