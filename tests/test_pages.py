@@ -185,7 +185,19 @@ def test_workflow_publishes_ciphertext_only_and_never_uses_render():
     import yaml
     workflow = yaml.safe_load((pages_site.ROOT / ".github/workflows/ankiweb-refresh.yml").read_text())
     assert "pull_request" not in workflow["on"]
-    assert workflow["on"]["schedule"][0]["cron"] == "2,14,26,38,50 * * * *"
+    assert workflow["on"]["schedule"][0]["cron"] == "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
+    assert workflow["on"]["issues"] == {"types": ["opened"]}
+    concurrency = workflow["concurrency"]
+    assert concurrency["cancel-in-progress"] is False
+    assert "anki-ignored-issue-{0}" in concurrency["group"]
+    for condition in (
+        "github.event.sender.id == github.event.repository.owner.id",
+        "github.event.issue.user.id == github.event.repository.owner.id",
+        "[Anki Atlas] Encrypted review",
+        "<!-- anki-atlas-review-request:v1 -->",
+    ):
+        assert condition in concurrency["group"]
+        assert condition in workflow["jobs"]["build"]["if"]
     build = workflow["jobs"]["build"]
     assert "ANKI_AUTO_SYNC_ENABLED" in build["if"]
     steps = build["steps"]
