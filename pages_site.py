@@ -239,22 +239,31 @@ def access_payload(password: str) -> dict:
         # grant access to material packaged for the previous owner.
         return access
     private = serialization.load_pem_private_key(owner["private"].encode("ascii"), password=None)
-    key = private.decrypt(base64.b64decode(envelope["wrapped"], validate=True),
-                          padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
+
+    def unwrap(field: str) -> bytes:
+        return private.decrypt(base64.b64decode(envelope[field], validate=True),
+                               padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
+                                            algorithm=hashes.SHA256(), label=None))
+
     # A valid RSA envelope alone does not mean the files from this build
     # match it. Authenticate both before replacing an existing deployment.
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     try:
-        aes = AESGCM(key)
-        for name in ("quiz-code.bin", "quiz-bank.bin"):
+        key = unwrap("wrapped")
+        # An app-only release reuses the bank and media, including their
+        # existing key. A full release still uses one key for all files.
+        program = unwrap("program") if "program" in envelope else key
+        for name, file_key in (("quiz-code.bin", program), ("quiz-bank.bin", key)):
             data = (ROOT / "web" / name).read_bytes()
-            clear = aes.decrypt(data[:12], data[12:], name.encode())
+            clear = AESGCM(file_key).decrypt(data[:12], data[12:], name.encode())
             if not clear.startswith(b"\x1f\x8b"):
                 raise ValueError
     except Exception:
         raise PackageError("Quiz bundle does not match the publishing key.") from None
     access["quiz"] = base64.b64encode(key).decode("ascii")
+    if "program" in envelope:
+        access["program"] = base64.b64encode(program).decode("ascii")
     return access
 
 

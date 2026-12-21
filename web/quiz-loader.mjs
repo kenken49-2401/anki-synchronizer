@@ -16,10 +16,10 @@ async function unpack(key, name, ciphertext) {
   const clear = await crypto.subtle.decrypt({
     name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: encoder.encode(name),
   }, key, bytes.subarray(12));
-  const blob = new Blob([clear]);
+  const response = new Response(clear);
   new Uint8Array(clear).fill(0);
-  if (name.endsWith(".webp")) return new Response(blob);
-  return new Response(blob.stream().pipeThrough(new DecompressionStream("gzip")));
+  if (name.endsWith(".webp")) return response;
+  return new Response(response.body.pipeThrough(new DecompressionStream("gzip")));
 }
 
 function assetReader(key, {banks, media}, masterKey) {
@@ -152,19 +152,30 @@ function preload() {
   files ??= [encryptedFile("./quiz-code.bin"), encryptedFile("./quiz-bank.bin")];
   for (const file of files) file.catch(() => {}); // handled by start() after authentication
 }
+async function importQuizKey(encoded) {
+  const raw = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  try {
+    return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  } finally {
+    raw.fill(0);
+  }
+}
+
 async function start() {
   const { access, masterKey } = await requireAccess("一問一答クイズ", preload);
   showApp();
   if (!access.quiz) throw new Error("教材の公開準備が完了していません。");
   preload();
-  const raw = Uint8Array.from(atob(access.quiz), c => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
-  raw.fill(0);
+  const [key, program] = await Promise.all([
+    importQuizKey(access.quiz),
+    access.program ? importQuizKey(access.program) : null,
+  ]);
   delete access.quiz;
+  delete access.program;
   const [code, bank] = files;
   files = null;
   const [app, data] = await Promise.all([
-    unpack(key, "quiz-code.bin", code).then(async response => {
+    unpack(program ?? key, "quiz-code.bin", code).then(async response => {
       const url = URL.createObjectURL(new Blob([await response.blob()], {type: "text/javascript"}));
       try { return await import(url); } finally { URL.revokeObjectURL(url); }
     }),

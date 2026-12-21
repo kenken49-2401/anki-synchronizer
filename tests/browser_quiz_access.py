@@ -35,18 +35,21 @@ export async function start(files) {
 """
 
 
-def build():
+def build(program_update):
     key = AESGCM.generate_key(bit_length=256)
-    aes = AESGCM(key)
+    program = AESGCM.generate_key(bit_length=256) if program_update else key
 
     def seal(name, data):
         iv = os.urandom(12)
+        aes = AESGCM(program if name == "quiz-code.bin" else key)
         return iv + aes.encrypt(iv, gzip.compress(data), name.encode())
 
     image = seal("demo.svg", b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"/>')
     identity = hashlib.sha256(image).hexdigest()
     bank = {"banks": {"demo.json": {"fixture": "Synthetic private question"}}, "media": {"demo.svg": identity}}
     access = {"format": "atlas-access-v1", "quiz": base64.b64encode(key).decode()}
+    if program_update:
+        access["program"] = base64.b64encode(program).decode()
     files = {
         "atlas-access.enc.json": json.dumps(encrypt(access, PASSWORD)).encode(),
         "quiz-bank.bin": seal("quiz-bank.bin", json.dumps(bank).encode()),
@@ -133,14 +136,14 @@ def exercise(browser, server, identity, image):
 
 
 if __name__ == "__main__":
-    files, identity, image = build()
     handler = partial(Handler, directory=ROOT / "web")
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
-        server.files = files
         Thread(target=server.serve_forever, daemon=True).start()
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=os.environ.get("ANKI_QUIZ_CHROMIUM"))
-            exercise(browser, server, identity, image)
+            for program_update in (False, True):
+                server.files, identity, image = build(program_update)
+                exercise(browser, server, identity, image)
             browser.close()
         server.shutdown()
     print("Quiz authentication, encrypted image, integrity, recovery and shared logout passed")
