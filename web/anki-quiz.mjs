@@ -407,7 +407,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       blocked?.message,
       unknown && `送信結果未確認 ${unknown}件（自動で再送しません）`,
       stale && `Anki側で更新されたため送信せず ${stale}件`,
-      sent && `Ankiへの送信受付 ${sent}件（定期同期で反映）`,
+      sent && `送信受付 ${sent}件（AnkiWebへの反映は別途確認）`,
     ].filter(Boolean);
     syncStatus.textContent = parts.length ? parts.join(" · ") :
       queue.configured ? "採点を確定したカードだけAnkiへ送ります。" : "採点を確定した回答はこの端末に保存します。Ankiへの送信にはトークンの設定が必要です。";
@@ -1638,7 +1638,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   function renderSync() {
     sync.replaceChildren(el("h2", "Ankiに回答を送る"),
       el("p", "カード版ごとに最新のクイズ回答を送ります。正解は Good、不正解は Again です。"),
-      el("p", "受付後は定期同期を待ちます。Ankiには処理時刻で記録され、実際の回答時刻はクイズ履歴に残ります。Anki側でカードが変わっていれば反映を見送ります。先にAnkiを同期し、反映を確認するまで対象カードの学習は控えてください。", "muted"),
+      el("p", "受付後は自動で反映処理が始まります。処理待ちの回答は5分おきの定期同期でも取り込みます。Ankiには処理時刻で記録され、実際の回答時刻はクイズ履歴に残ります。Anki側でカードが変わっていれば反映を見送ります。先にAnkiを同期し、反映を確認するまで対象カードの学習は控えてください。", "muted"),
       action("同期候補を確認", () => run(async () => {
         preview = null;
         syncMessage = "";
@@ -1702,7 +1702,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
       if (!live()) return;
       reviewStatus = await loadReviewStatus(key).catch(() => reviewStatus);
       if (!live()) return;
-      syncMessage = `${sent}件の送信を受け付けました。定期同期後にAnkiとGitHubのIssuesで反映を確認してください。`;
+      syncMessage = `${sent}件の送信を受け付けました。受付だけでは反映は未確定です。GitHubのIssuesで処理結果を確認できます。`;
       notify(syncMessage);
     }, true);
   }

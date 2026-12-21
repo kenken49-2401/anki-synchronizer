@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as d:
   ctx.route('https://api.github.com/**',api);page=ctx.new_page();page.goto(f'http://127.0.0.1:{server.server_port}',wait_until='networkidle');page.get_by_label('パスワード',exact=True).fill(PASSWORD);page.get_by_role('button',name='ログイン',exact=True).click();page.locator('.app-layout').wait_for()
   page.get_by_role('button',name='接続・設定',exact=True).click();page.locator('#review-token').fill('github_pat_test_token_1234567890');page.get_by_role('button',name='この端末に設定').click();page.get_by_text('この端末で回答の自動送信を設定しました。').wait_for()
   stored=page.evaluate('JSON.stringify(localStorage)');assert 'github_pat_test_token' not in stored
-  page.get_by_role('button',name='タグ別カード',exact=True).click();page.locator('[data-answer]').first.click();page.locator('.review-ratings').first.get_by_role('button',name='正解',exact=True).click();page.get_by_text('回答を送信しました。定時更新でAnkiへの反映を確認します。').wait_for()
+  page.get_by_role('button',name='タグ別カード',exact=True).click();page.locator('[data-answer]').first.click();page.locator('.review-ratings').first.get_by_role('button',name='正解',exact=True).click();page.get_by_text('回答を受け付けました。AnkiWebへの反映待ちです。').wait_for()
   sent=json.loads(calls[-1].post_data); assert sent['title']=='[Anki Atlas] Encrypted review';payload=decrypt(json.loads(sent['body'].split('\n')[2]),PASSWORD);assert payload['rating']=='good';assert payload['card_id']==card['id'];assert 'good' not in sent['body']
   assert page.locator('.review-ratings').first.get_by_role('button',name='正解',exact=True).is_disabled();assert len([r for r in calls if r.method=='POST'])==1
   fail[0]=True
