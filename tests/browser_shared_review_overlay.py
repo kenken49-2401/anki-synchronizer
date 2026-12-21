@@ -74,8 +74,11 @@ with sync_playwright() as p:
     comments.append(dict(id=999,issue_url=issue["url"],created_at=stamp(),updated_at=stamp(),
                          body="回答のAnkiWebへの反映を確認しました。Ankiで同期してください。",
                          user=dict(id=41898282,login="github-actions[bot]",type="Bot")))
-    other.reload()
+    # Returning to an existing tab updates it without reload or losing its reveal.
+    other.locator("[data-answer='100']").click()
+    other.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(other.locator(".card-accuracy small")).to_have_text("AnkiWeb反映済み",timeout=20000)
+    expect(other.locator("[data-answer='100']")).to_have_attribute("aria-expanded","true")
     expect(other.locator(".card-accuracy span").first).to_have_text("3 回回答")
     # Source snapshot now includes that review. A stale confirmed receipt adds nothing.
     card["review_version"]="9"*64

@@ -469,7 +469,7 @@ const tagReviewEntries = new Map();
 const tagReviewScope = snapshot => JSON.stringify(["tag-card", snapshot.source.kind, snapshot.source.profile]);
 // Read-only projection of the encrypted review queue. Never submit a second
 // review, or mutate the source snapshot, when another device's answer arrives.
-let sharedReader, sharedRequest, sharedTimer, nextSharedRead = 0, sharedDelay = 90000;
+let sharedReader, sharedRequest, sharedTimer, nextSharedRead = 0, lastSharedAttempt = 0, sharedDelay = 90000;
 let sharedByCard = new Map();
 function stopSharedRead() {
   clearTimeout(sharedTimer);
@@ -481,7 +481,7 @@ function clearSharedReviews() {
   sharedReader?.dispose();
   sharedReader = null;
   sharedByCard.clear();
-  nextSharedRead = 0;
+  nextSharedRead = lastSharedAttempt = 0;
   sharedDelay = 90000;
 }
 function needsSharedReviews() {
@@ -494,6 +494,7 @@ function scheduleSharedRead() {
 }
 async function readSharedReviews() {
   if (!needsSharedReviews() || sharedRequest) return;
+  lastSharedAttempt = Date.now();
   const reader = sharedReader, request = sharedRequest = new AbortController();
   try {
     const records = await reader.refresh({signal:request.signal});
@@ -518,7 +519,15 @@ async function readSharedReviews() {
     }
   }
 }
-document.addEventListener("visibilitychange", scheduleSharedRead);
+function revisitSharedReviews() {
+  // Two focus events often accompany one tab switch. Coalesce them and
+  // honour any backoff; a continuously visible tab still polls every 90s.
+  if (needsSharedReviews() && sharedDelay === 90000 && !sharedRequest)
+    nextSharedRead = Math.min(nextSharedRead, lastSharedAttempt + 10000);
+  scheduleSharedRead();
+}
+document.addEventListener("visibilitychange", revisitSharedReviews);
+window.addEventListener("focus", revisitSharedReviews);
 function tagEntry(card) {
   const entry = tagReviewEntries.get(card.id);
   // The local synchronous click has not acquired a durable cardId yet.
