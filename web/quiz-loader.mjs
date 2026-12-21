@@ -4,8 +4,8 @@ const mediaRoot = "https://raw.githubusercontent.com/kenken49-2401/anki-synchron
 const encoder = new TextEncoder();
 const pathOf = path => path.split("?")[0].replace(/^\.\//, "");
 
-async function encryptedFile(url) {
-  const response = await fetch(url, {credentials: "omit", redirect: "error"});
+async function encryptedFile(url, cache = "default") {
+  const response = await fetch(url, {cache, credentials: "omit", redirect: "error"});
   if (!response.ok) throw new Error("教材を取得できません。");
   return response.arrayBuffer();
 }
@@ -16,10 +16,10 @@ async function unpack(key, name, ciphertext) {
   const clear = await crypto.subtle.decrypt({
     name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: encoder.encode(name),
   }, key, bytes.subarray(12));
-  const response = new Response(clear);
+  const blob = new Blob([clear]);
   new Uint8Array(clear).fill(0);
-  if (name.endsWith(".webp")) return response;
-  return new Response(response.body.pipeThrough(new DecompressionStream("gzip")));
+  if (name.endsWith(".webp")) return new Response(blob);
+  return new Response(blob.stream().pipeThrough(new DecompressionStream("gzip")));
 }
 
 function assetReader(key, {banks, media}, masterKey) {
@@ -147,10 +147,20 @@ function assetReader(key, {banks, media}, masterKey) {
   };
 }
 
+const startupFiles = ["./quiz-code.bin", "./quiz-bank.bin"];
 let files;
 function preload() {
-  files ??= [encryptedFile("./quiz-code.bin"), encryptedFile("./quiz-bank.bin")];
+  files ??= startupFiles.map(url => encryptedFile(url));
   for (const file of files) file.catch(() => {}); // handled by start() after authentication
+}
+function takeStartupFiles() {
+  preload();
+  const downloads = files;
+  files = null;
+  // A failed speculative request must not prevent a signed-in user from
+  // starting the quiz. Retry the failed download only; preserve validation.
+  return downloads.map((download, index) =>
+    download.catch(() => encryptedFile(startupFiles[index], "reload")));
 }
 async function importQuizKey(encoded) {
   const raw = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -172,8 +182,7 @@ async function start() {
   ]);
   delete access.quiz;
   delete access.program;
-  const [code, bank] = files;
-  files = null;
+  const [code, bank] = takeStartupFiles();
   const [app, data] = await Promise.all([
     unpack(program ?? key, "quiz-code.bin", code).then(async response => {
       const url = URL.createObjectURL(new Blob([await response.blob()], {type: "text/javascript"}));
