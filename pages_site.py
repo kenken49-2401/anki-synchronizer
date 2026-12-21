@@ -32,7 +32,8 @@ PACKAGE_NAME = "snapshot.enc.json"
 STARTUP_NAME = "snapshot-startup.enc.json"
 ACCESS_NAME = "atlas-access.enc.json"
 # Include the Anki quiz deck picker in UI-only builds as well as refresh builds.
-ASSETS = {"atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
+ASSETS = {"quiz.html", "quiz-loader.mjs", "quiz.css", "quiz-theme.js", "seikei-material-tables.css",
+          "quiz-code.bin", "quiz-bank.bin", "atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
           "anki-startup.mjs", "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
           "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "card-media.mjs",
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
@@ -221,7 +222,44 @@ def build_site(snapshot: dict, password: str, output: Path, *, seed_output: Path
         _atomic_write(seed_output, package)
 
 
-def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: bytes) -> None:
+def access_payload(password: str) -> dict:
+    """Unwrap the publishing key only inside the existing trusted Pages build."""
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    access = {"format": "atlas-access-v1"}
+    key_file = ROOT / "quiz-key.json"
+    if not key_file.exists():
+        return access
+    envelope = json.loads(key_file.read_bytes())
+    try:
+        owner = decrypt(envelope["recipient"], password)
+    except PackageError:
+        # A different local password or a password rotation must never
+        # grant access to material packaged for the previous owner.
+        return access
+    private = serialization.load_pem_private_key(owner["private"].encode("ascii"), password=None)
+    key = private.decrypt(base64.b64decode(envelope["wrapped"], validate=True),
+                          padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
+    # A valid RSA envelope alone does not mean the files from this build
+    # match it. Authenticate both before replacing an existing deployment.
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    try:
+        aes = AESGCM(key)
+        for name in ("quiz-code.bin", "quiz-bank.bin"):
+            data = (ROOT / "web" / name).read_bytes()
+            clear = aes.decrypt(data[:12], data[12:], name.encode())
+            if not clear.startswith(b"\x1f\x8b"):
+                raise ValueError
+    except Exception:
+        raise PackageError("Quiz bundle does not match the publishing key.") from None
+    access["quiz"] = base64.b64encode(key).decode("ascii")
+    return access
+
+
+def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: bytes,
+                          *, require_quiz: bool = False) -> None:
     """Keep the original for sync and older clients. Publish only encrypted files."""
     startup = output / STARTUP_NAME
     compressed = False
@@ -238,7 +276,10 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
         startup.unlink(missing_ok=True)
     _atomic_write(output / PACKAGE_NAME, package)
     # Verify a remembered key without fetching the Anki collection on other pages.
-    access = encrypt({"format": "atlas-access-v1"}, password)
+    payload = access_payload(password)
+    if require_quiz and "quiz" not in payload:
+        raise PackageError("The quiz could not be unlocked for publication.")
+    access = encrypt(payload, password)
     _atomic_write(output / ACCESS_NAME, json.dumps(access, separators=(",", ":")).encode())
     write_public_assets(output, compressed=compressed)
 
@@ -250,16 +291,20 @@ def write_public_assets(output: Path, *, setup_pending: bool = False, compressed
     if setup_pending:
         assets["index.html"] = assets["index.html"].replace(b"<head>", b'<head><meta name="anki-atlas-setup" content="pending">')
     if compressed:
-        assets["index.html"] = assets["index.html"].replace(b"<head>", b'<head><meta name="anki-atlas-startup" content="gzip">')
+        for name in ("index.html", "quiz.html"):
+            assets[name] = assets[name].replace(b"<head>", b'<head><meta name="anki-atlas-startup" content="gzip">')
     digest = hashlib.sha256()
     for name, content in assets.items():
         digest.update(name.encode() + b"\0" + str(len(content)).encode() + b"\0" + content)
     version = digest.hexdigest()
+    # Do not invalidate a multi-megabyte encrypted bank on unrelated UI changes.
+    file_versions = {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()
+                     if name.endswith(".bin")}
     for name, content in assets.items():
         if name.endswith((".html", ".js", ".mjs", ".css")):
             text = content.decode("utf-8").replace("__ATLAS_BUILD__", version)
-            text = re.sub(r'(["\'])\./([A-Za-z0-9_.-]+\.(?:mjs|js|css))(?:\?v=[A-Za-z0-9_.-]+)?\1',
-                          lambda m: m[1] + './' + m[2] + '?v=' + version + m[1], text)
+            text = re.sub(r'(["\'])\./([A-Za-z0-9_.-]+\.(?:mjs|js|css|bin))(?:\?v=[A-Za-z0-9_.-]+)?\1',
+                          lambda m: m[1] + './' + m[2] + '?v=' + file_versions.get(m[2], version) + m[1], text)
             content = text.encode("utf-8")
         _atomic_write(output / name, content)
     _atomic_write(output / BUILD_FILE, json.dumps({"schema_version": 1, "version": version}, separators=(",", ":")).encode())

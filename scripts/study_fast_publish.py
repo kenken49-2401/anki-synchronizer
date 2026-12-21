@@ -66,16 +66,7 @@ def publish(previous_url: str, password: str, output: Path) -> None:
             if total > MAX_MEDIA_TOTAL or hashlib.sha256(blob).hexdigest() != name[6:-9]:
                 raise PackageError("Published encrypted image is invalid.")
             _atomic_write(output / name, blob)
-    write_snapshot_assets(output, snapshot, password, encrypted)
-    # Provision a publishing recipient without exporting the Pages password.
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    from pages_crypto import encrypt
-    recipient = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    public = recipient.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
-    private = recipient.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    wrapped = encrypt({"private": private.decode("ascii")}, password)
-    _atomic_write(output / "quiz-recipient.json", json.dumps({"public": public.decode("ascii"), "wrapped": wrapped}).encode())
+    write_snapshot_assets(output, snapshot, password, encrypted, require_quiz=True)
 
 
 if __name__ == "__main__":

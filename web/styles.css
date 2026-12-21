@@ -834,6 +834,8 @@ p {
 .sync-strip > span:last-child {
   margin-left: auto;
 }
+footer .related-apps { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+footer .related-apps a { color: var(--muted); }
 footer {
   display: flex;
   justify-content: space-between;

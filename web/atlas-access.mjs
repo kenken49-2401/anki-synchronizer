@@ -12,13 +12,13 @@ function lock() {
 
 // Only the existing Anki master key can authenticate the small Pages envelope.
 // No persistent "logged in" flag or password is used.
-export async function requireAccess(title) {
+export async function requireAccess(title, preload) {
   const root = document.getElementById("atlas-access");
   const readAccess = () => fetchPackage(new URL("atlas-access.enc.json", base), 16384);
   const verify = async (envelope, key) => {
     const result = await decryptData(envelope, key);
     if (result?.format !== "atlas-access-v1") throw new Error("認証に失敗しました。");
-    return result;
+    return { access: result, masterKey: key };
   };
   channel?.addEventListener("message", event => {
     if (event.data === "logout") lock();
@@ -28,17 +28,23 @@ export async function requireAccess(title) {
 
   let warning = "";
   let access;
+  // The small authentication envelope is public ciphertext. Start revalidation
+  // while the browser opens IndexedDB. A manual attempt always gets a fresh copy.
+  const started = Date.now();
+  const pending = readAccess();
+  pending.catch(() => {});
   const saved = await loadDeviceKey().catch(() => null);
   if (saved) {
+    preload?.();
     try {
-      access = await verify(await readAccess(), saved);
+      access = await verify(await pending, saved);
     } catch {
       warning = "自動ログインできませんでした。通信状態を確認して再度ログインしてください。";
     }
   }
   if (!access) {
     root.removeAttribute("role");
-    root.innerHTML = `<form class="atlas-login">
+    root.innerHTML = `<form class="atlas-login" method="post">
       <header><span aria-hidden="true"></span><h1></h1></header>
       <label for="atlas-password">Anki Atlas の閲覧パスワード</label>
       <input id="atlas-password" name="password" type="password" autocomplete="current-password" required>
@@ -48,7 +54,7 @@ export async function requireAccess(title) {
       <button type="submit">ログイン</button>
     </form>`;
     root.querySelector("h1").textContent = title;
-    root.querySelector("header span").textContent = title[0];
+    root.querySelector("header span").textContent = title === "一問一答クイズ" ? "問" : title[0];
     const form = root.querySelector("form");
     const input = form.elements.password;
     const submit = form.querySelector("button");
@@ -65,7 +71,8 @@ export async function requireAccess(title) {
         const password = input.value;
         input.value = "";
         try {
-          const envelope = await readAccess();
+          const envelope = !saved && Date.now() - started < 60000
+            ? await pending.catch(readAccess) : await readAccess();
           let key, result;
           try {
             key = await importPassword(password);

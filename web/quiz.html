@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f0faff">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; frame-src https:; base-uri 'none'; object-src 'none'; form-action 'self'">
+  <script src="./quiz-theme.js"></script>
+  <title>一問一答クイズ</title>
+  <link rel="stylesheet" href="./quiz.css">
+  <meta name="referrer" content="no-referrer">
+  <link rel="stylesheet" href="./atlas-access.css">
+  <link rel="modulepreload" href="./vault.mjs">
+  <link rel="modulepreload" href="./device-session.mjs">
+  <link rel="modulepreload" href="./atlas-access.mjs">
+  <script type="module" src="./quiz-loader.mjs"></script>
+</head>
+<body data-locked data-quiz>
+  <div id="atlas-access" role="status">一問一答クイズのログインを確認しています…</div>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#home"><span class="brand-mark" aria-hidden="true">問</span> 一問一答クイズ</a>
+      <label class="theme-control">配色
+        <select id="theme-picker">
+          <option value="auto">自動</option>
+          <option value="light">ライト</option>
+          <option value="dark">ダーク</option>
+        </select>
+      </label>
+      <nav aria-label="メインメニュー">
+        <a href="#home" id="nav-home">問題</a>
+        <a href="#structure" id="nav-structure">構造決定</a>
+        <a href="#stats" id="nav-stats">成績</a>
+        <button type="button" data-atlas-logout>ログアウト</button>
+      </nav>
+    </div>
+  </header>
+  <div class="quiz-timer-bar" hidden>
+    <div class="shell">
+      <span id="quiz-timer" role="timer"></span>
+    </div>
+  </div>
+  <main class="shell" id="app" tabindex="-1"><p>問題を読み込み中…</p></main>
+</body>
+</html>

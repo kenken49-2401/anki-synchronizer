@@ -1,0 +1,13 @@
+.seikei-mt {min-width:0; max-width:100%; white-space:normal; display:grid; gap:.65rem;}
+.seikei-mt-scroll {min-width:0; max-width:100%; overflow-x:auto; overscroll-behavior-inline:contain; border:1px solid var(--line); border-radius:.55rem;}
+.seikei-mt table {width:100%; border-collapse:separate; border-spacing:0; color:var(--ink); background:var(--white); font-size:.94rem; line-height:1.35;}
+.seikei-mt caption {text-align:left; font-weight:700; margin:0; padding:.6rem .7rem; white-space:normal;}
+.seikei-mt :is(th,td) {padding:.4rem .6rem; white-space:normal; vertical-align:middle; text-align:start; border:0; border-top:1px solid var(--line);}
+.seikei-mt :is(th,td) + :is(th,td) {border-inline-start:1px solid var(--line);}
+.seikei-mt thead th {font-weight:650; color:var(--ink); background:var(--accent-soft); line-break:strict;}
+.seikei-mt tbody th {font-weight:550; word-break:normal; overflow-wrap:normal;}
+.seikei-mt tbody th:first-child {min-width:4.65em;}
+.seikei-mt tbody tr:nth-child(even) {background:var(--paper);}
+.seikei-mt .seikei-mt-num {white-space:nowrap; text-align:end; font-variant-numeric:tabular-nums;}
+.seikei-mt .seikei-mt-short,.seikei-mt .seikei-mt-groups span {white-space:nowrap;}
+@media(max-width:520px){.seikei-mt table{font-size:.875rem}.seikei-mt :is(th,td){padding:.35rem .28rem}.seikei-mt thead th{min-width:3.1em}}

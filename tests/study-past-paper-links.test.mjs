@@ -4,7 +4,8 @@ import {test} from 'node:test';
 const page=readFileSync(new URL('../web/study-atlas.html',import.meta.url),'utf8');
 const category=page.split('\n').find(line=>line.startsWith('function categoryFor('));
 const source=page.slice(page.indexOf('const paperTodaiMathPdfPages'),page.indexOf('function paperProblemLink('));
-const link=Function(category+'\n'+source+'\nreturn paperProblemSource')();
+const late=page.split('\n').find(line=>line.startsWith('function isTodaiLateMath('));
+const link=Function(late+'\n'+category+'\n'+source+'\nreturn paperProblemSource')();
 const math=(year,q)=>link({exam:'東京大学 前期',subject:'数学',year},String(q));
 test('archived Todai math links target the correct question',()=>{
   for(const [year,q] of [[1981,1],[1987,3],[1994,2],[2014,6],[2015,3],[2016,6]]){

@@ -14,6 +14,9 @@ let active;
 // Only the initial view may consume this encrypted package. Explicit refresh
 // and sync checks always fetch a fresh snapshot.
 const snapshotURL = assetURL("snapshot.enc.json");
+const firstURL = typeof DecompressionStream === "function" &&
+  document.querySelector('meta[name="anki-atlas-startup"]')?.content === "gzip"
+    ? assetURL("snapshot-startup.enc.json") : snapshotURL;
 let preload;
 function discardPreload() {
   if (!preload) return;
@@ -29,7 +32,7 @@ export function preloadIntegratedAnki() {
   const entry = { controller, expires: Date.now() + ttl };
   preload = entry;
   entry.timer = setTimeout(discardPreload, ttl);
-  entry.task = fetchPackage(snapshotURL, undefined, {
+  entry.task = fetchPackage(firstURL, undefined, {
     signal: controller.signal, priority: "low",
   }).catch(() => {
     if (preload === entry) discardPreload();
@@ -46,6 +49,10 @@ async function initialPackage() {
     const data = await entry.task;
     if (data) return data;
   }
+  if (firstURL !== snapshotURL) {
+    try { return await fetchPackage(firstURL, undefined, { cache: "no-cache" }); }
+    catch { /* A Pages update may still be in progress. */ }
+  }
   return fetchPackage(snapshotURL);
 }
 
@@ -55,7 +62,7 @@ function element(tag, text) {
   return el;
 }
 
-export function mountIntegratedAnki(root, mode, signal) {
+export function mountIntegratedAnki(root, mode, signal, sessionKey) {
   let media = new Map();
   let stopMedia;
   let quizLifecycle;
@@ -130,7 +137,8 @@ export function mountIntegratedAnki(root, mode, signal) {
       lock();
       channel?.postMessage("logout");
     };
-    controls.replaceChildren(refresh, logout);
+    controls.replaceChildren(refresh);
+    if (!sessionKey) controls.append(logout);
     if (mode === "stats") {
       const settings = element("details");
       settings.append(element("summary", "Ankiへの送信設定"));
@@ -158,6 +166,7 @@ export function mountIntegratedAnki(root, mode, signal) {
     quizLifecycle = new AbortController();
     mountAnkiQuiz(view, {
       snapshot, key: candidate, mode, autoSync: true, signal: quizLifecycle.signal,
+      standardAnswer: Boolean(sessionKey),
       isCurrent: () => live() && revision === attempt && key === candidate,
       cardHTML: (card, side) => renderCardHTML(card, side, urls),
       bindMedia: () => {
@@ -172,7 +181,7 @@ export function mountIntegratedAnki(root, mode, signal) {
 
   void (async () => {
     try {
-      const candidate = key ?? await loadDeviceKey();
+      const candidate = sessionKey ?? key ?? await loadDeviceKey();
       if (!live()) return;
       if (candidate) await open(candidate);
       else login();
