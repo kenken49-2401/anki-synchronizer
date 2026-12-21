@@ -3,6 +3,8 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+import base64
+import hashlib
 import json
 import os
 import sys
@@ -16,12 +18,23 @@ from pages_crypto import encrypt
 
 PASSWORD = "browser-test-synthetic-password"
 now = datetime.now(timezone.utc)
+# Exercise the lazy encrypted image path, not just inline object URLs.
+png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf4sAAAAASUVORK5CYII="
+image_id = hashlib.sha256(base64.b64decode(png)).hexdigest()
+media = json.dumps(encrypt({"schema_version": 1, "media": {
+    "diagram.png": {"id": image_id, "mime": "image/png", "data": png},
+}}, PASSWORD)).encode()
+media_name = "media-" + hashlib.sha256(media).hexdigest() + ".enc.json"
 package = json.dumps(encrypt({
+    "media_index": {image_id: media_name},
+    "media_packages": [media_name],
     "schema_version": 1,
     "source": {"kind": "ankiconnect", "profile": "Synthetic", "timezone": "Asia/Tokyo"},
     "synced_at": now.isoformat(),
     "cards": [
         {"id": i, "note_id": i, "deck": {101:"理科::物理",102:"理科::化学",103:"英語",104:"未選択"}[i], "tags": [], "fields": {},
+         "front_html": f'QUESTION_{i}<img src="./api/media/{image_id}" alt="問題図">' if i == 101 else "",
+         "back_html": f'ANSWER_{i}<img src="./api/media/{image_id}" alt="解答図">' if i == 102 else "",
          "front": f"QUESTION_{i}", "back": f"ANSWER_{i}", "queue": 0, "suspended": False}
         for i in range(101, 105)
     ],
@@ -31,13 +44,14 @@ package = json.dumps(encrypt({
 
 class Quiet(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path.split("?", 1)[0] != "/snapshot.enc.json":
+        data = {"/snapshot.enc.json": package, "/" + media_name: media}.get(self.path.split("?", 1)[0])
+        if data is None:
             return super().do_GET()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(package)))
+        self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(package)
+        self.wfile.write(data)
 
 
     def log_message(self, *_):
@@ -61,34 +75,38 @@ def exercise(url, browser, width, theme):
     decks = page.get_by_role("group", name="出題デッキ")
     expect(decks).to_be_visible()
     search = decks.get_by_role("searchbox", name="デッキを検索")
-    expect(decks.get_by_text("4 / 4 デッキ選択中")).to_be_visible()
+    expect(page.locator(".practice-scope summary")).to_contain_text("全デッキ")
+    expect(page.locator(".quick-filters button")).to_have_count(3)
+    expect(page.locator(".scope-head .catalog-progress")).to_contain_text("正解済み 0 / 2 問")
     decks.get_by_role("button", name="選択をクリア").click()
     search.fill("理科 物理")
     physics = decks.get_by_role("checkbox", name="理科 / 物理", exact=True)
     expect(physics).to_be_visible()
     expect(decks.get_by_role("checkbox", name="英語", exact=True)).to_be_hidden()
     physics.check()
-    expect(decks.get_by_text("1 / 4 デッキ選択中")).to_be_visible()
+    expect(page.locator(".practice-scope summary")).to_contain_text("物理")
     expect(decks.get_by_role("checkbox", name="理科（子デッキを含む）")).to_have_js_property("indeterminate", True)
     search.fill("存在しない名前")
     expect(decks.get_by_text("該当するデッキがありません")).to_be_visible()
     search.fill("")
     expect(physics).to_be_hidden()
-    expect(decks.get_by_text("1 / 4 デッキ選択中")).to_be_visible()
+    expect(page.locator(".practice-scope summary")).to_contain_text("物理")
     decks.get_by_role("button", name="選択をクリア").click()
-    expect(page.get_by_role("button", name="演習を始める", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="練習を始める", exact=True)).to_be_disabled()
     decks.get_by_role("checkbox", name="理科（子デッキを含む）").check()
     decks.get_by_role("checkbox", name="英語", exact=True).check()
-    expect(page.get_by_text("対象 3 問", exact=True)).to_be_visible()
+    expect(page.locator(".practice-target").get_by_text("3問", exact=True)).to_be_visible()
     page.get_by_text("対象の問題を見る", exact=True).click()
     expect(page.locator(".atlas-range-setup .results")).to_contain_text("QUESTION_101")
     expect(page.locator(".atlas-range-setup .results")).not_to_contain_text("QUESTION_104")
-    decks.get_by_role("button", name="英語の練習", exact=True).click()
+    page.locator(".deck-catalog").get_by_role("button", name="英語の練習", exact=True).click()
     expect(page.get_by_role("dialog")).to_be_visible()
     expect(page.get_by_role("button", name="前回不正解・未回答・要復習（1問）")).to_be_visible()
     page.get_by_role("dialog").get_by_role("button", name="戻る", exact=True).click()
-    page.get_by_role("button", name="演習を始める", exact=True).click()
+    page.get_by_role("button", name="練習を始める", exact=True).click()
     expect(ui).to_be_visible()
+    expect(ui.get_by_alt_text("問題図")).to_have_js_property("naturalWidth", 1)
+    expect(ui.get_by_alt_text("解答図")).to_have_count(0)
     first = ui.locator(".prompt").inner_text()
     entry = ui.get_by_role("textbox", name="解答")
     expect(ui.get_by_role("progressbar", name="演習進捗")).to_have_attribute("aria-valuemax", "3")
@@ -112,6 +130,7 @@ def exercise(url, browser, width, theme):
     expect(entry).to_have_value("次の下書き")
     ui.get_by_role("button", name="前の問題", exact=True).click()
     expect(ui.locator(".prompt")).to_have_text(first)
+    expect(ui.get_by_alt_text("問題図")).to_have_js_property("naturalWidth", 1)
     expect(ui.locator(".feedback")).to_have_text("正解として記録しました。")
     flag = ui.get_by_role("button", name="要復習", exact=True)
     flag.click()
@@ -125,11 +144,13 @@ def exercise(url, browser, width, theme):
     expect(ui.locator(".prompt")).to_have_text(second)
     expect(ui.get_by_role("heading", name="模範解答")).to_be_visible()
     expect(ui.get_by_role("progressbar", name="演習進捗")).to_have_attribute("aria-valuenow", "1")
+    expect(ui.get_by_alt_text("解答図")).to_have_js_property("naturalWidth", 1)
     ui.get_by_role("button", name="不正解として記録", exact=True).click()
     expect(ui.locator(".prompt")).to_have_text("QUESTION_103")
     page.get_by_role("button", name="問題を飛ばす", exact=True).click()
     expect(page.get_by_role("heading", name="練習結果")).to_be_visible()
-    expect(page.get_by_text("50% · 1 / 2問正解 · 未回答 1問", exact=True)).to_be_visible()
+    expect(page.get_by_text("1 / 2問正解 · 未回答 1問", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="50%", exact=True)).to_be_visible()
     results = page.locator(".quiz-result-row")
     expect(results).to_have_count(3)
     expect(results.nth(0)).to_contain_text("○ 正解")
@@ -147,7 +168,7 @@ def exercise(url, browser, width, theme):
     expect(results.nth(0).get_by_role("button", name="1問目の問題を見る")).to_be_focused()
     results.nth(0).get_by_role("button", name="1問目の要復習を解除").click()
     expect(results.nth(0).locator('[data-result="review"]')).to_have_count(0)
-    expect(page.get_by_text("50% · 1 / 2問正解 · 未回答 1問", exact=True)).to_be_visible()
+    expect(page.get_by_text("1 / 2問正解 · 未回答 1問", exact=True)).to_be_visible()
     page.get_by_text("日別の記録", exact=True).click()
     expect(page.get_by_text("解いた問題 2問", exact=False)).to_be_visible()
     expect(page.locator(".atlas-practice-days button")).to_have_count(7)
@@ -158,7 +179,7 @@ def exercise(url, browser, width, theme):
     expect(ui.get_by_role("progressbar", name="演習進捗")).to_have_attribute("aria-valuemax", "1")
     expect(ui.get_by_role("progressbar", name="演習進捗")).to_have_attribute("aria-valuenow", "0")
     page.get_by_role("button", name="問題を飛ばす").click()
-    expect(page.get_by_text("未採点 · 0 / 0問正解 · 未回答 1問", exact=True)).to_be_visible()
+    expect(page.get_by_text("0 / 0問正解 · 未回答 1問", exact=True)).to_be_visible()
     page.get_by_role("button", name="未回答の1問を練習").click()
     expect(ui.locator(".prompt")).to_have_text(second)
     assert not errors, errors

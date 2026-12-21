@@ -3,7 +3,7 @@ export function observeCardMedia(root, media, isCurrent, Observer = globalThis.I
   if (!media.loadImage) return () => {};
   let active = true, running = false;
   const pending = new Set();
-  const cards = [...root.querySelectorAll('.study-card, .anki-quiz-card')];
+  const cards = [...root.querySelectorAll('.study-card, .anki-quiz-card, .anki-standard .quiz-card')];
   const load = async (image) => {
     const id = image.dataset.mediaId;
     if (!id) return;

@@ -416,3 +416,34 @@ def test_startup_snapshot_is_encrypted_compatible_and_removed_when_small(tmp_pat
     pages_site.build_site(pages_site.prepare_snapshot(with_image()), PASSWORD, site)
     assert not startup.exists()
     assert 'name="anki-atlas-startup"' not in (site / "index.html").read_text()
+
+
+def test_embedded_raster_uses_the_same_encrypted_media_path(monkeypatch):
+    import card_media
+    raw = snapshot()
+    image = f'<img src="data:image/png;base64,{base64.b64encode(PNG).decode()}" onerror="alert(1)">'
+    raw["cards"][0].update(front=image, back=image + '<hr id="answer">' + image)
+    assert not card_media.rich(image)[1]  # no synthetic filename sent to AnkiWeb
+    saved = pages_site.prepare_snapshot(raw)
+    assert len(saved["media"]) == 1
+    item = next(iter(saved["media"].values()))
+    for side in ("front_html", "back_html"):
+        html = saved["cards"][0][side]
+        assert html.count("./api/media/" + item["id"]) == 1
+        assert "data:" not in html and "onerror" not in html
+    assert pages_site.prepare_snapshot(pages_site.restore_source(saved))["media"] == saved["media"]
+    raw = with_image()
+    raw["cards"][0]["back"] = image
+    monkeypatch.setattr(card_media, "MAX_TOTAL_BYTES", len(PNG))
+    with pytest.raises(pages_site.SnapshotValidationError):
+        pages_site.prepare_snapshot(raw)
+
+
+@pytest.mark.parametrize("src", ["data:image/svg+xml;base64,PHN2Zy8+", "data:image/png;base64,PHN2Zy8+",
+                                 "data:image/png;base64,!", "https://example.test/picture.png"])
+def test_invalid_or_remote_embedded_image_stays_inert(src):
+    raw = snapshot()
+    raw["cards"][0]["front"] = f'<img src="{src}">'
+    saved = pages_site.prepare_snapshot(raw)
+    assert "media" not in saved
+    assert "画像未取得" in saved["cards"][0]["front_html"]

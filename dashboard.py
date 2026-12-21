@@ -211,6 +211,7 @@ def validate_snapshot(value: Any) -> dict[str, Any]:
         media = validate_media(value.get("media", {}))
     except ValueError as exc:
         raise SnapshotValidationError(str(exc)) from None
+    original_media_count = len(media)
     referenced = set()
     safe_cards: list[dict[str, Any]] = []
     card_ids: set[int] = set()
@@ -281,7 +282,10 @@ def validate_snapshot(value: Any) -> dict[str, Any]:
                     raise SnapshotValidationError("invalid card." + field)
                 safe_cards[-1][field] = number
         for side in ("front", "back"):
-            html, refs = rich(card[side], media, answer_only=side == "back")
+            try:
+                html, refs = rich(card[side], media, answer_only=side == "back")
+            except ValueError as exc:
+                raise SnapshotValidationError(str(exc)) from None
             safe_cards[-1][side + "_html"] = html
             referenced.update(refs)
     orphans = value.get("orphan_reviews", [])
@@ -329,7 +333,11 @@ def validate_snapshot(value: Any) -> dict[str, Any]:
             raise SnapshotValidationError("invalid native_statistics") from None
     used_media = {name: item for name, item in media.items() if name in referenced}
     if used_media:
-        result["media"] = used_media
+        # Embedded images join the same total byte budget as downloaded files.
+        try:
+            result["media"] = validate_media(used_media) if len(media) != original_media_count else used_media
+        except ValueError as exc:
+            raise SnapshotValidationError(str(exc)) from None
     return result
 
 

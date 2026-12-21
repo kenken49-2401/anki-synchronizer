@@ -48,6 +48,28 @@ def validate_media(raw):
     return result
 
 
+def _embedded_image(src, media):
+    """Convert a data URI to a normal validated attachment, never an HTML URL."""
+    header, separator, encoded = src.partition(',')
+    header = header.lower()
+    if not separator or not header.endswith(';base64'):
+        return None
+    mime = header[5:-7]
+    if mime not in {'image/png', 'image/jpeg', 'image/gif', 'image/webp'}:
+        return None
+    try:
+        item = validate_media({'inline': {'mime': mime, 'data': ''.join(encoded.split())}})['inline']
+    except ValueError:
+        return None
+    name = 'atlas-inline-' + item['id'] + '.' + mime.split('/')[1]
+    if name in media:
+        return name if media[name]['id'] == item['id'] else None
+    if len(media) >= MAX_MEDIA_FILES:
+        raise ValueError('media image count exceeds the supported limit')
+    media[name] = item
+    return name
+
+
 class RichCard(HTMLParser):
     allowed = {'p', 'div', 'span', 'br', 'hr', 'strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'pre', 'code'}
     math_tags = {'math', 'mrow', 'mi', 'mn', 'mo', 'mtext', 'mspace', 'mfrac',
@@ -57,7 +79,8 @@ class RichCard(HTMLParser):
                    'svg', 'audio', 'video', 'annotation', 'annotation-xml'}
     def __init__(self, media=None, answer_only=False):
         super().__init__(convert_charrefs=True)
-        self.media = media or {}
+        # Reference-only scans must not ask AnkiWeb for generated filenames.
+        self.media = media
         self.parts = []
         self.hidden = []
         self.in_math = False
@@ -82,10 +105,14 @@ class RichCard(HTMLParser):
                 if tag in self.math_tags:
                     self.parts.append(f'<{tag}>')
             elif tag == 'img':
-                name = filename(attrs.get('src'))
+                src = attrs.get('src') or ''
+                if src[:5].lower() == 'data:':
+                    name = _embedded_image(src, self.media) if self.media is not None else None
+                else:
+                    name = filename(src)
                 if name:
                     self.references.add(name)
-                item = self.media.get(name)
+                item = self.media.get(name) if self.media is not None else None
                 if item:
                     self.parts.append(f'<img src="./api/media/{item["id"]}" alt="{escape(attrs.get("alt") or "カードの図", quote=True)}" loading="lazy">')
                 else:
