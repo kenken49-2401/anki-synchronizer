@@ -1638,7 +1638,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   function renderSync() {
     sync.replaceChildren(el("h2", "Ankiに回答を送る"),
       el("p", "カード版ごとに最新のクイズ回答を送ります。正解は Good、不正解は Again です。"),
-      el("p", "受付後は自動で反映処理が始まります。処理待ちの回答は5分おきの定期同期でも取り込みます。Ankiには処理時刻で記録され、実際の回答時刻はクイズ履歴に残ります。Anki側でカードが変わっていれば反映を見送ります。先にAnkiを同期し、反映を確認するまで対象カードの学習は控えてください。", "muted"),
+      el("p", "受付済みの回答は、5分おきの定期同期でまとめてAnkiWebに反映します。Ankiには処理時刻で記録され、実際の回答時刻はクイズ履歴に残ります。Anki側でカードが変わっていれば反映を見送ります。先にAnkiを同期し、反映を確認するまで対象カードの学習は控えてください。", "muted"),
       action("同期候補を確認", () => run(async () => {
         preview = null;
         syncMessage = "";
