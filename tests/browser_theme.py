@@ -25,7 +25,7 @@ with sync_playwright() as pw:
 
  for width in [1440,390]:
   page.set_viewport_size({'width':width,'height':1100})
-  for tab in ['study','scores','near-goals','goals','paper','tasks','tag-settings','data']:
+  for tab in ['study','scores','near-goals','goals','paper','tasks','reflections','data']:
    page.goto(base+'/study-atlas.html#'+tab,wait_until='networkidle')
    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,tab)
    if tab=='near-goals':

@@ -33,7 +33,7 @@ nav a[aria-current=page] .nav-icon{color:#428b5b}
 .content>section:not(#near-goals){box-shadow:0 4px 18px #1f392a04;border-color:#e2eae5}
 .content>section:not(#near-goals)>h2{font-size:18px;letter-spacing:.1px;display:flex;align-items:center;gap:10px}
 .content>section:not(#near-goals)>h2::before{content:"";width:7px;height:20px;background:#8bc99c;border-radius:3px;flex:none}
-#study h3,#scores h3,#tasks h3,#paper h3,#tag-settings h3,#data h3{font-size:15px;color:#344d40;letter-spacing:.1px}
+#study h3,#scores h3,#tasks h3,#paper h3,#reflections h3,#data h3{font-size:15px;color:#344d40;letter-spacing:.1px}
 #studyForm,#taskForm,#paperEditForm,#tagForm,#scoreForm,#legacyScoreForm{background:#f8faf9;border:1px solid #e5ece7;border-radius:13px;padding:18px;margin:16px 0 22px}
 label{color:#536e5e;line-height:1.5}
 input,select{border-color:#d9e4dd;box-shadow:0 1px 2px #1b392405}
@@ -512,7 +512,8 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
 #tasks .reminder-empty{color:var(--reminder-muted);padding:15px 0;margin:0}
 #tasks :is(button,summary,input):focus-visible{outline:2px solid var(--reminder-blue);outline-offset:2px}
 @media(max-width:600px){#tasks .reminder-filters button{padding:8px 10px}#tasks .reminder-form :is(input,select){font-size:16px}#tasks .reminder-actions{grid-column:1/-1;padding-left:44px}}
-</style><link rel="stylesheet" href="./theme.css"></head><body><aside class="sidebar"><a class="brand" href="#study"><span class="mark">S</span><span>Study <strong>Atlas</strong></span></a><p class="workspace">WORKSPACE</p><nav aria-label="学習管理の画面"><a href="#study"><span class="nav-icon" aria-hidden="true">◷</span><span>勉強時間</span></a><a href="#scores"><span class="nav-icon" aria-hidden="true">▤</span><span>過去問・模試</span></a><a href="#near-goals"><span class="nav-icon" aria-hidden="true">✦</span><span>目先の目標</span></a><a href="#goals"><span class="nav-icon" aria-hidden="true">◎</span><span>目標設定</span></a><a href="#paper"><span class="nav-icon" aria-hidden="true">▦</span><span>過去問埋め</span></a><a href="#tasks"><span class="nav-icon" aria-hidden="true">✓</span><span>期日付きタスク</span></a><a href="#tag-settings"><span class="nav-icon" aria-hidden="true">♧</span><span>タグ追加</span></a><a href="#data"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></a></nav><div class="sidebar-bottom">日々の積み重ねを、<br>ひとつの場所に。<br><a href="./">Anki Atlas に戻る →</a></div></aside><main><div class="topbar"><span>ワークスペース　/　<strong id="pageTitle">勉強時間</strong></span><a href="./">Anki Atlas ↗</a></div><div class="content"><div id="saveError" class="save-error" role="alert" hidden><span id="saveErrorText"></span><button type="button" id="saveErrorDismiss" class="secondary">閉じる</button></div><p id="syncState" class="sync-state" role="status">GitHubとの接続を確認しています…</p><div class="intro"><span class="eyebrow">STUDY WORKSPACE</span><h1 id="headingTitle">勉強時間</h1><p id="headingDescription">日々の学習を記録して、積み重ねを振り返りましょう。</p></div>
+.reflection-controls{display:flex;flex-wrap:wrap;gap:12px}.reflection-controls label{display:grid;gap:4px;min-width:0;max-width:100%}.reflection-controls label{grid-template-columns:minmax(0,1fr)}.reflection-controls select{width:100%;min-width:0;max-width:100%}@media(max-width:760px){.reflection-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.reflection-controls label:last-child{grid-column:1/-1}}.reflection-section{border:1px solid var(--line);border-radius:12px;margin:12px 0;padding:12px}.reflection-entry{padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.reflection-entry p{white-space:pre-wrap;margin:5px 0}.reflection-entry strong{font-size:.85rem}
+</style><link rel="stylesheet" href="./theme.css"></head><body><aside class="sidebar"><a class="brand" href="#study"><span class="mark">S</span><span>Study <strong>Atlas</strong></span></a><p class="workspace">WORKSPACE</p><nav aria-label="学習管理の画面"><a href="#study"><span class="nav-icon" aria-hidden="true">◷</span><span>勉強時間</span></a><a href="#scores"><span class="nav-icon" aria-hidden="true">▤</span><span>過去問・模試</span></a><a href="#near-goals"><span class="nav-icon" aria-hidden="true">✦</span><span>目先の目標</span></a><a href="#goals"><span class="nav-icon" aria-hidden="true">◎</span><span>目標設定</span></a><a href="#paper"><span class="nav-icon" aria-hidden="true">▦</span><span>過去問埋め</span></a><a href="#tasks"><span class="nav-icon" aria-hidden="true">✓</span><span>期日付きタスク</span></a><a href="#reflections"><span class="nav-icon" aria-hidden="true">✎</span><span>感想</span></a><a href="#data"><span class="nav-icon" aria-hidden="true">⚙</span><span>設定</span></a></nav><div class="sidebar-bottom">日々の積み重ねを、<br>ひとつの場所に。<br><a href="./">Anki Atlas に戻る →</a></div></aside><main><div class="topbar"><span>ワークスペース　/　<strong id="pageTitle">勉強時間</strong></span><a href="./">Anki Atlas ↗</a></div><div class="content"><div id="saveError" class="save-error" role="alert" hidden><span id="saveErrorText"></span><button type="button" id="saveErrorDismiss" class="secondary">閉じる</button></div><p id="syncState" class="sync-state" role="status">GitHubとの接続を確認しています…</p><div class="intro"><span class="eyebrow">STUDY WORKSPACE</span><h1 id="headingTitle">勉強時間</h1><p id="headingDescription">日々の学習を記録して、積み重ねを振り返りましょう。</p></div>
 <div class="grid" id="study-summary"><div class="metric">今日の勉強時間<strong id="today">0分</strong></div><div class="metric">直近7日間<strong id="week">0分</strong></div><div class="metric">今日までの未完了タスク<strong id="pending">0件</strong></div></div>
 <section id="near-goals" hidden data-near-format="secondary"><div class="exam-format-switch" role="group" aria-label="目先の目標の試験形式"><button type="button" data-near-format-choice="secondary" aria-pressed="true">二次試験</button><button type="button" data-near-format-choice="common" aria-pressed="false">共通テスト</button></div><p id="nearFormatStatus" class="muted">二次試験の目標・模試を表示しています。</p><div class="near-section-heading"><span class="near-kicker">NEXT MILESTONE</span><h2>目先の目標</h2><p>次の試験までに、何を・どこまで伸ばすかを整理しましょう。</p></div><form id="nearGoalForm" class="near-form"><div class="near-form-heading"><h3>次の目標を設定</h3><p>教科別に入力すると、合計を自動計算します。合計だけの入力もできます。</p></div><div class="near-basic"><label>目標名<input name="name" type="text" maxlength="100" placeholder="例：11月の東大実戦" required></label><label>試験日<input name="date" type="date" required></label></div><fieldset class="near-subject-fieldset"><legend>教科ごとの目標点 <small>任意</small></legend><div id="nearSubjectInputs" class="near-subject-grid"></div><p id="nearScienceHint" class="near-form-hint">理科は直接入力するか、物理・化学の両方を入力してください。両方ある場合は理科の入力値を合計に使います。</p></fieldset><div class="near-total-input"><label>目標合計点<input name="target" type="number" min="0" max="100000" step="any" required></label><p id="nearTargetHint" class="near-form-hint" aria-live="polite">教科別の入力がない場合は、合計点を直接入力できます。</p></div><div class="near-basic near-notes"><label>現在の課題<textarea name="issue" rows="3" maxlength="300" placeholder="今、点を伸ばしたいところ"></textarea></label><label>取り組み<textarea name="action" rows="3" maxlength="300" placeholder="試験までに取り組むこと"></textarea></label></div><div class="near-form-actions"><button type="submit">目標を保存</button><button type="button" id="nearGoalCancel" class="secondary" hidden>編集をキャンセル</button></div></form><p id="nearGoalStatus" role="status"></p><ul id="nearGoalList" class="near-goal-list"></ul><h3>ChatGPTに相談</h3><p>学習データは非公開リポジトリ study-atlas-data に暗号化せず保存され、ChatGPTも同じデータを参照します。GitHubの履歴に残ります。未保存の端末内変更はChatGPTから確認できません。</p><p>この端末の記録から相談文を作成します。内容を確認・編集してコピーし、ChatGPTに貼り付けてください。作成するだけではデータは送信されません。</p><button type="button" id="consultPrepare">相談文を作る</button><div id="consultOutput" hidden><label for="consultText">ChatGPTに渡す内容</label><textarea id="consultText" rows="15" style="display:block;width:100%;box-sizing:border-box" aria-describedby="consultStatus"></textarea><button type="button" id="consultCopy">相談文をコピー</button> <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPTを開く</a></div><p id="consultStatus" role="status"></p><h3>最近の模試と学習時間</h3><div id="nearGoalFacts"></div></section>
 <section id="study"><h2>勉強時間</h2><p id="studyEditStatus" class="muted" role="status"></p><form id="studyForm"><label>日付<input name="date" type="date" required></label><label>科目<input name="subject" type="text" required maxlength="80" placeholder="数学" list="studySubjectChoices"></label><datalist id="studySubjectChoices"><option value="国語"><option value="数学"><option value="英語"><option value="物理"><option value="化学"><option value="理科"><option value="その他"></datalist><label>時間（分）<input name="minutes" type="number" min="1" max="1440" required placeholder="60"></label><button id="studySubmit">記録する</button><button id="studyCancel" type="button" class="secondary" hidden>編集をキャンセル</button></form><h3>直近14日間</h3><p class="muted">棒にカーソルを合わせるかタップすると、教科別の内訳を表示します。</p><canvas id="studyChart" aria-label="直近14日間の勉強時間"></canvas><div id="studyLegend" class="study-legend" aria-label="科目の色"></div><div class="study-history-controls"><label>履歴の日付<input id="studyHistoryDate" type="date" aria-label="勉強履歴の日付"></label><button type="button" id="studyHistoryClear" class="secondary">すべての日付</button></div><p id="studyHistoryStatus" class="study-history-status" role="status"></p><ul id="studyList"></ul><button type="button" id="studyHistoryMore" class="secondary history-more" hidden>以前の記録を表示</button></section>
@@ -577,7 +578,9 @@ th{font-size:11px;letter-spacing:.15px;color:#61786b;background:#f6f9f7}
     <div class="paper-result-actions"><button type="submit">保存</button><button type="button" class="secondary" id="paperResultCancel">キャンセル</button></div>
   </form>
 </dialog>
-<section id="tag-settings" hidden><h2>タグの追加</h2><p class="muted">数学・物理・化学は上位分類を選んで登録できます。登録済みのタグ名を入力すると分類を変更できます。</p><form id="tagForm"><label>科目・分野<select name="category"><option>数学</option><option>物理</option><option>化学</option><option>国語</option><option>英語</option></select></label><label>タグ名<input name="tag" type="text" required maxlength="50" placeholder="例：ベクトル"></label><label id="tagGroupField" hidden>上位分類<select name="group" disabled></select></label><button id="tagSaveButton">タグを追加</button></form><p id="tagStatus" class="status" role="status"></p><h3>登録済みのタグ</h3><div id="tagCatalog"></div><p class="muted">タグの変更は端末に保存され、GitHubに接続中は自動で同期されます。</p></section>
+<section id="reflections" hidden><h2>感想一覧</h2>
+<div class="reflection-controls"><label>表示順<select id="reflectionGroup"><option value="subject">教科ごと</option><option value="exam">模試・過去問ごと</option></select></label><label>教科<select id="reflectionSubject"></select></label><label>模試・過去問<select id="reflectionExam"></select></label></div>
+<p id="reflectionCount" role="status" class="muted"></p><div id="reflectionList"></div></section>
 <section id="data" hidden><h2>設定</h2><div class="theme-setting"><h3>表示テーマ</h3><label for="study-theme">カラーモード<select id="study-theme" data-theme-select><option value="light">ライト</option><option value="dark">ダーク</option></select></label><p class="muted" data-theme-status role="status">この端末に保存し、Study Atlas と Anki Atlas に共通で適用します。</p></div><h3>非公開リポジトリに保存</h3><p>GitHubトークンに study-atlas-data の Contents 読み書き権限を付けてください。学習記録は非公開リポジトリに暗号化せず保存されます。この端末に記憶すると、このブラウザーを使える人は接続できます。旧版の画面は更新してから使用してください。</p><label>GitHub トークン<input type="password" id="cloudToken" autocomplete="off"></label><input type="hidden" id="cloudPassword"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="rememberConnection" style="min-height:0">この端末で接続を記憶する</label><p><button type="button" id="cloudConnect">GitHub に接続・読み込み</button> <button type="button" class="secondary" id="cloudUpdateToken">トークンだけ更新</button> <button type="button" id="cloudSave">GitHub に保存</button> <button type="button" class="secondary" id="cloudReload">GitHubの記録を読み込む</button> <button type="button" class="secondary" id="cloudDisconnect">接続を解除</button></p><p id="cloudStatus" role="status"></p><p class="muted"><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">GitHubのトークン設定を開く ↗</a></p><p>変更はこのブラウザーに保存され、GitHubに接続中は自動で同期されます。未同期やエラーは画面上部に表示します。</p><button id="export" class="secondary">バックアップを書き出す</button> <label class="button" style="display:inline-block">バックアップを復元<input id="import" type="file" accept="application/json" hidden></label><p><label class="button">模試データを追加<input id="examImport" type="file" accept="application/json" hidden></label> <small>既存の記録を残して追加します。同じ試験・科目は重複を避けてスキップします。</small></p><p class="status" id="status" role="status"></p><p class="muted">試作版：Google スプレッドシートとの同期、Anki Atlas 本体との連携、画面を閉じた状態での通知にはまだ対応していません。</p></section><footer class="footer">Study Atlas · 毎日の学びを、あなたのペースで。</footer></div></main>
 <script>
 const KEY='study-atlas-prototype-v1';
@@ -847,7 +850,7 @@ function makeTagOptions(container,categories,chosen,onChange){
     container.append(el('p','記録済みのタグ','tag-group'));
     legacy.forEach(addTag);
   }
-  if(!visible.size)container.append(el('p','タグ追加画面で登録できます。','muted'));
+  if(!visible.size)container.append(el('p','選択できるタグはありません。','muted'));
 }
 function makeTagPicker(categories,chosen=[]){
   const box=document.createElement('details');
@@ -871,53 +874,6 @@ function makeTagPicker(categories,chosen=[]){
 }
 function categoriesForSubject(subject){return subject==='理科'?['物理','化学','理科']:[/^数学/.test(subject)?'数学':/^英語/.test(subject)?'英語':subject]}
 function refreshTagPickers(){const subject=$('#examSubject').value,container=$('#subjectTagPicker'),previous=readPicker(container);container.replaceChildren(makeTagPicker(categoriesForSubject(subject),previous));for(const row of document.querySelectorAll('#questionInputs tbody tr')){const td=row.querySelector('[data-tag-container]');if(!td)continue;const selected=readPicker(td);td.replaceChildren(makeTagPicker([categoryFor(subject,row.dataset.name)],selected))}}
-function renderTagCatalog(){const root=$('#tagCatalog');root.replaceChildren();for(const cat of tagCategories){const box=el('div','','catalog-group');applySubjectAppearance(box,cat);box.append(el('strong',cat));for(const [group,tags] of groupedTagChoices(cat)){
- if(!tags.length)continue;
- if(group)box.append(el('p',group,'tag-group'));
- const items=el('div','','catalog-tags');for(const tag of tags){const chip=el('span','','tag-chip'),label=el('span',tag),button=el('button','×','tag-remove');button.type='button';button.setAttribute('aria-label',cat+'のタグ「'+tag+'」を削除');button.onclick=()=>{if(!confirm('「'+tag+'」を選択肢から削除しますか？ 過去の記録のタグは残ります。'))return;if(!data.hiddenTags)data.hiddenTags={};if(!data.hiddenTags[cat])data.hiddenTags[cat]=[];if(!data.hiddenTags[cat].includes(tag))data.hiddenTags[cat].push(tag);if(save())$('#tagStatus').textContent='「'+tag+'」を選択肢から削除しました。'};chip.append(label,button);items.append(chip)}box.append(items)}if(box.childNodes.length===1)box.append(el('p','まだタグはありません。','muted'));root.append(box)}}
-function updateTagGroupField(){
-  const form=$('#tagForm'),groups=tagGroupNames(form.elements.category.value);
-  const field=$('#tagGroupField'),select=form.elements.group;
-  field.hidden=!groups.length;
-  select.disabled=!groups.length;
-  select.required=groups.length>0;
-  selectOptions(select,[['','分類を選択'],...groups.map(group=>[group,group])]);
-  $('#tagSaveButton').textContent=groups.length?'タグと分類を保存':'タグを追加';
-}
-$('#tagForm').elements.category.addEventListener('change',()=>{
-  $('#tagForm').elements.group.value='';
-  updateTagGroupField();
-});
-updateTagGroupField();
-$('#tagForm').onsubmit=event=>{
-  event.preventDefault();
-  const form=event.currentTarget,cat=form.elements.category.value,entered=form.elements.tag.value.trim();
-  const tag=cat==='物理'?physicsTagAliases.get(entered)??entered:entered;
-  const groups=tagGroupNames(cat),group=form.elements.group.value;
-  const status=$('#tagStatus');
-  if(!tag||tag.length>50||!tagCategories.includes(cat)||(groups.length&&!groups.includes(group))){
-    status.textContent='科目・タグ名・上位分類を確認してください。';
-    return;
-  }
-  const exists=tagChoices(cat).includes(tag);
-  if(exists&&!groups.length){
-    status.textContent='このタグは登録済みです。';
-    return;
-  }
-  if(groups.length)data.tagGroups={...data.tagGroups,[cat]:{...data.tagGroups?.[cat],[tag]:group}};
-  if(!exists){
-    if(data.hiddenTags?.[cat])data.hiddenTags[cat]=data.hiddenTags[cat].filter(t=>t!==tag);
-    data.tagCatalog??={};
-    data.tagCatalog[cat]??=[];
-    if(!data.tagCatalog[cat].includes(tag))data.tagCatalog[cat].push(tag);
-  }
-  if(save()){
-    form.elements.tag.value='';
-    form.elements.group.value='';
-    status.textContent=exists?'「'+tag+'」の分類を保存しました。':'「'+tag+'」を追加しました。';
-  }
-};
-
 const englishPartName=/^([124])([AB])$/;
 const englishMainName=/^([1-5])(?:A・\1B)?$/;
 const englishMainNumber=name=>englishMainName.exec(name)?.[1];
@@ -1206,7 +1162,7 @@ function makeExamReviewButton({record,title},entry,index){
   if(isShortcut)button.dataset.examReviewShortcut=shortcut;
   else button.dataset.examReviewEntry=key;
   button.onclick=()=>{
-    examReviewEdit={recordId:record.id,identity:examReviewIdentity(record),subject:title,key,before:note,shortcut};
+    examReviewEdit={recordId:record.id,identity:examReviewIdentity(record),subject:title,key,before:note,shortcut,fromHeading:button.classList.contains('subject-reflection')};
     $('#examReviewTarget').textContent=[record.name,record.date,title,label].filter(Boolean).join(' / ');
     $('#examReviewText').value=note;
     $('#examReviewStatus').hidden=true;
@@ -1220,7 +1176,7 @@ function makeExamReviewPanel(group,opened){
   panel.dataset.examReview=examReviewKey(record.id,title);
   panel.open=opened.has(panel.dataset.examReview);
   const count=entries.filter(({key})=>examReviewValue(record,key)).length;
-  panel.append(el('summary','振り返りメモ'+(count?'（'+count+'件）':'')));
+  panel.append(el('summary','教科・大問の感想'+(count?'（'+count+'件）':'')));
   for(const entry of entries){
     const note=examReviewValue(record,entry.key),row=el('div','','exam-review-entry');
     row.append(el('strong',entry.label),makeExamReviewButton(group,entry));
@@ -1236,6 +1192,7 @@ examReviewDialog.onclose=()=>{
   if(!edit)return;
   const panel=[...document.querySelectorAll('.exam-review')].find(x=>x.dataset.examReview===examReviewKey(edit.recordId,edit.subject));
   if(!panel)return;
+  if(edit.fromHeading){panel.parentElement.querySelector('.subject-reflection')?.focus({preventScroll:true});return}
   if(edit.shortcut){
     const button=[...panel.parentElement.querySelectorAll('.exam-review-shortcut')].find(x=>x.dataset.examReviewShortcut===edit.shortcut);
     if(button)button.focus({preventScroll:true});
@@ -1265,12 +1222,64 @@ $('#examReviewForm').onsubmit=e=>{
   if(save())examReviewDialog.close();
   else warn('保存できませんでした。入力内容は残しています。');
 };
+// Read the original fields directly; the index never writes or copies personal notes.
+function reflectionRows(){
+  const rows=[],add=(subject,id,label,source,target,note,sort)=>{
+    if(typeof note==='string'&&note.trim())rows.push({subject,id,label,source,target,note,sort});
+  };
+  for(const record of data.scores){
+    const format=examFormatOf(record),base=[record.date||'',record.kind,record.name,format];
+    const label=[record.date,record.name,format==='common'?'共通テスト形式':'二次形式'].filter(Boolean).join(' · ');
+    for(const [key,text] of Object.entries(record.reviewNotes||{})){
+      const match=/^(subject|question):([^:]+)(?::(.*))?$/.exec(key);
+      const target=match?.[1]==='subject'?'教科全体':match?.[3]||key;
+      add(match?.[2]||record.subject,JSON.stringify(['score',...base]),label,record.kind,
+        /^\d+$/.test(target)?'大問'+target:target,text,record.date||'');
+    }
+  }
+  for(const row of paperEntries()){
+    const label=row.exam+' · '+row.year+'年度',id=JSON.stringify(['paper',row.exam,row.year]);
+    for(const [name,note] of Object.entries(row.commentsByQuestion||{})){
+      add(row.subject==='理科'?categoryFor(row.subject,name):row.subject,id,label,'過去問埋め',
+        /^\d+$/.test(name)?'第'+name+'問':name,note,String(row.year));
+    }
+  }
+  return rows.sort((a,b)=>b.sort.localeCompare(a.sort)||a.label.localeCompare(b.label,'ja'));
+}
+function renderReflections(){
+  const rows=reflectionRows(),subjects=$('#reflectionSubject'),exams=$('#reflectionExam'),bySubject=$('#reflectionGroup').value==='subject';
+  const choose=(select,options,caption)=>{
+    const old=select.value;select.replaceChildren(new Option(caption,''));
+    for(const [value,label] of options)select.add(new Option(label,value));
+    select.value=options.some(([v])=>v===old)?old:'';
+  };
+  choose(subjects,[...new Set(rows.map(r=>r.subject))].sort((a,b)=>a.localeCompare(b,'ja')).map(s=>[s,s]),'全教科');
+  choose(exams,[...new Map(rows.filter(r=>!subjects.value||r.subject===subjects.value).map(r=>[r.id,r.source+'：'+r.label]))],'すべての模試・過去問');
+  const visible=rows.filter(r=>(!subjects.value||r.subject===subjects.value)&&(!exams.value||r.id===exams.value));
+  $('#reflectionCount').textContent=visible.length+'件の感想';
+  const root=$('#reflectionList');root.replaceChildren();const groups=new Map();
+  for(const r of visible){
+    const key=bySubject?r.subject:r.id;
+    if(!groups.has(key)){const section=el('article','','reflection-section');section.append(el('h3',bySubject?r.subject:r.source+'：'+r.label));groups.set(key,section);root.append(section)}
+    const entry=el('div','','reflection-entry');entry.append(el('strong',(bySubject?r.source+'：'+r.label:r.subject)+' / '+r.target),el('p',r.note));groups.get(key).append(entry);
+  }
+  if(!visible.length)root.append(el('p','まだ感想はありません。模試の結果の「感想を書く」、または過去問埋めの各問題の編集画面から残せます。','muted'));
+}
+for(const field of ['#reflectionGroup','#reflectionSubject','#reflectionExam'])$(field).onchange=renderReflections;
 function renderExamResults(records){const root=$('#examResults'),opened=new Set([...root.querySelectorAll('.exam-review[open]')].map(x=>x.dataset.examReview));root.replaceChildren();const reference=activeExamFormat==='common'&&records.length?commonTodaiBenchmarks[commonPastPaperYear(records[0])]:null;const category=Number($('#commonBenchmarkCategory').value);$('#commonBenchmarkCategoryField').hidden=!reference;if(!records.length){root.append(el('p',(activeExamFormat==='common'?'登録済みの試験はありません。':'表示できる模試・過去問の記録がありません。'),'muted'));return}const removeExam=el('button','この試験の結果をすべて削除','danger');removeExam.type='button';removeExam.onclick=()=>{const ids=new Set(records.map(x=>x.id));const label=records[0].name+'（'+(records[0].date||'日付未設定')+'）';if(!confirm(label+'の結果 '+ids.size+'件をすべて削除しますか？'))return;data.scores=data.scores.filter(x=>!ids.has(x.id));save()};root.append(removeExam);
 const showGoalThresholds=activeExamFormat==='common';
 const showFeeling=activeExamFormat==='secondary';
 const showSelfScore=activeExamFormat==='secondary'&&records.some(record=>selfScoreValue(record)!==null||
   record.questions?.some(q=>Number.isFinite(q.selfscore)||q.subparts?.some(sub=>Number.isFinite(sub.selfscore))));
-const groups=examGroups(records),grid=el('div','','exam-grid');for(const group of groups){const box=el('article','','exam-card'),heading=el('h4',group.title);applySubjectAppearance(box,group.title);const headingRow=el('div','','exam-card-heading');const edit=el('button','✎','secondary paper-result-edit');edit.type='button';edit.title=group.title+'の結果を編集';edit.setAttribute('aria-label',edit.title);edit.onclick=()=>beginScoreEdit(group.record.id);headingRow.append(heading,edit);box.append(headingRow);const qs=group.questions,t=group.totals,rows=examQuestionRows(group,reference,category);
+const groups=examGroups(records),grid=el('div','','exam-grid');for(const group of groups){const box=el('article','','exam-card'),heading=el('h4',group.title);applySubjectAppearance(box,group.title);const headingRow=el('div','','exam-card-heading');const edit=el('button','✎','secondary paper-result-edit');edit.type='button';edit.title=group.title+'の結果を編集';edit.setAttribute('aria-label',edit.title);edit.onclick=()=>beginScoreEdit(group.record.id);headingRow.append(heading);
+if(group.record.kind==='模試'){
+  const entry=examSubjectReviewEntry(group.title),button=makeExamReviewButton(group,entry);
+  button.classList.add('subject-reflection');
+  button.textContent=examReviewValue(group.record,entry.key)?'感想を編集':'感想を書く';
+  button.setAttribute('aria-label',group.title+'の'+button.textContent);
+  headingRow.append(button);
+}
+headingRow.append(edit);box.append(headingRow);const qs=group.questions,t=group.totals,rows=examQuestionRows(group,reference,category);
 const totalRow=examResultRow('計',{...t,minutes:completeSum(qs.map(q=>q.minutes)),benchmark:commonBenchmarkPoints(reference,category,group.title,t.max)},group.title,{total:true});
 if(group.record.kind==='模試')totalRow.reviewButton=makeExamReviewButton(group,examSubjectReviewEntry(group.title),qs.length);
 rows.push(totalRow);
@@ -2165,7 +2174,7 @@ $('#studyHistoryDate').onchange=()=>{studyHistoryLimit=20;renderStudyHistory()};
 function render(){const today=localDate();renderedTaskPlanDate=today;$('#today').textContent=duration(data.studies.filter(x=>x.date===today).reduce((a,x)=>a+x.minutes,0));$('#week').textContent=duration(data.studies.filter(x=>x.date>=dateOffset(-6)&&x.date<=today).reduce((a,x)=>a+x.minutes,0));$('#pending').textContent=data.tasks.filter(x=>!x.done&&x.date<=today).length+'件';
 const dates=Array.from({length:14},(_,i)=>dateOffset(i-13));studyChart($('#studyChart'),dates,data.studies);
 renderStudyHistory();
-renderScores();renderPapers();renderTagCatalog();renderNearGoals();renderGoals();refreshCommonBatchChoices();
+renderScores();renderPapers();if(!$('#reflections').hidden)renderReflections();renderNearGoals();renderGoals();refreshCommonBatchChoices();
 renderTaskList(today)}
 document.querySelectorAll('input[type=date]').forEach(x=>{if(x.id!=='studyHistoryDate'&&!x.closest('#taskForm'))x.value=localDate()});
 $('#studyForm').onsubmit=e=>{e.preventDefault();if(studyEditId&&!checkEditedRecord('study',data.studies.find(x=>x.id===studyEditId),'#studyEditStatus'))return;const f=new FormData(e.target),minutes=Number(f.get('minutes')),idx=studyEditId?data.studies.findIndex(x=>x.id===studyEditId):-1;if(studyEditId&&idx<0){alert('編集中の記録が見つかりません。');return}const record={...(idx>=0?data.studies[idx]:{}),id:studyEditId||id(),date:f.get('date'),subject:f.get('subject').trim(),minutes};if(!record.subject){alert('科目を入力してください。');return}if(idx>=0)data.studies[idx]=record;else data.studies.push(record);if(save())cancelStudyEdit()};
@@ -2380,7 +2389,8 @@ $('#nearGoalCancel').onclick=resetNearGoalForm;
 $('#nearGoalForm').onsubmit=e=>{e.preventDefault();if(nearGoalEdit&&!checkEditedRecord('near-goal',(data.nearGoals||[]).find(x=>x.id===nearGoalEdit),'#nearGoalStatus'))return;const f=e.currentTarget,raw=f.elements.target.value,name=f.elements.name.value.trim(),date=f.elements.date.value,issue=f.elements.issue.value.trim(),action=f.elements.action.value.trim(),subjectTargets=readNearGoalSubjects(f),target=Number(raw);if(!name||!validNearGoalDate(date)||raw===''||!Number.isFinite(target)||target<0||target>(nearActiveFormat==='common'?1000:100000)||!validNearGoalSubjects(subjectTargets,nearActiveFormat)){$('#nearGoalStatus').textContent='入力内容を確認してください。';return}const before=data.nearGoals,all=[...(before||[])],index=all.findIndex(g=>g.id===nearGoalEdit);if(nearGoalEdit&&index<0){$('#nearGoalStatus').textContent='編集対象が見つかりません。';return}const item={...(index>=0?all[index]:{}),id:nearGoalEdit||id(),examFormat:nearActiveFormat,name,date,target,issue,action};if(Object.keys(subjectTargets).length)item.subjectTargets=subjectTargets;else delete item.subjectTargets;if(index<0)all.push(item);else all[index]=item;data.nearGoals=all;if(!save()){data.nearGoals=before;$('#nearGoalStatus').textContent='保存できませんでした。';return}resetNearGoalForm();$('#nearGoalStatus').textContent='保存しました。';renderNearGoals()};
 
 function showPage(){
-  const pages=['study','scores','near-goals','goals','paper','tasks','tag-settings','data'];
+  const pages=['study','scores','near-goals','goals','paper','tasks','reflections','data'];
+  if(location.hash==='#tag-settings')history.replaceState(null,'','#reflections');
   const requested=location.hash.slice(1), current=pages.includes(requested)?requested:'study';
   for(const name of pages){
     document.getElementById(name).hidden=name!==current;
@@ -2388,7 +2398,7 @@ function showPage(){
     if(name===current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
   document.getElementById('study-summary').hidden=current!=='study';
-  const labels={'near-goals':['目先の目標','試験までの課題と取り組みを整理しましょう。'],study:['勉強時間','日々の学習を記録して、積み重ねを振り返りましょう。'],scores:['過去問・模試','得点の変化を振り返り、次の学習につなげましょう。'],goals:['目標設定','教科ごとの目標点を決めましょう。'],paper:['過去問埋め','年度ごとの進み具合をひと目で確認しましょう。'],tasks:['期日付きタスク','期日までに取り組むことを整理しましょう。'],'tag-settings':['タグ追加','学習分野のタグを整理しましょう。'],data:['設定','表示テーマと学習記録の保存・バックアップを管理します。']};
+  const labels={'near-goals':['目先の目標','試験までの課題と取り組みを整理しましょう。'],study:['勉強時間','日々の学習を記録して、積み重ねを振り返りましょう。'],scores:['過去問・模試','得点の変化を振り返り、次の学習につなげましょう。'],goals:['目標設定','教科ごとの目標点を決めましょう。'],paper:['過去問埋め','年度ごとの進み具合をひと目で確認しましょう。'],tasks:['期日付きタスク','期日までに取り組むことを整理しましょう。'],reflections:['感想','模試と過去問の振り返りを、教科や試験をまたいで読み返せます。'],data:['設定','表示テーマと学習記録の保存・バックアップを管理します。']};
   document.getElementById('pageTitle').textContent=labels[current][0];document.getElementById('headingTitle').textContent=labels[current][0];document.getElementById('headingDescription').textContent=labels[current][1];
   render();
   if(current==='scores')refreshTagPickers();

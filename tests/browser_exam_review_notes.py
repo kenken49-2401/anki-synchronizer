@@ -41,6 +41,7 @@ def exam(prefix, date):
 fixture = {
     "studies": [], "tasks": [], "scienceTagVersion": 2,
     "scoreGoals": {"数学": {"floor": 60, "target": 80, "ideal": 90}},
+    "pastPapers": [{"id":"p","exam":"サンプル大学","subject":"数学","year":1999,"statuses":{},"commentsByQuestion":{"3":"図を先に描く"}}],
     "scores": [
         *exam("current", "2026-11-15"), *exam("older", "2026-08-09"),
         {**record("partial", "数学", [question("1", None)], name="未返却テスト"),
@@ -110,11 +111,11 @@ with sync_playwright() as pw:
         assert first.inner_text() == "10"
         expected = "rgb(255, 240, 199)" if theme == "light" else "rgb(67, 55, 29)"
         assert first.evaluate("el=>getComputedStyle(el).backgroundColor") == expected
-        add_or_edit("数学 教科全体のメモを書く", "計算の見直しに時間を残す")
+        add_or_edit("数学の感想を書く", "計算の見直しに時間を残す")
         literal = "条件の読み落とし\n<b>次は図を描く</b>"
         add_or_edit("数学 大問2のメモを書く", literal)
         math = panel("数学")
-        assert math.locator("summary").inner_text() == "振り返りメモ（2件）"
+        assert math.locator("summary").inner_text() == "教科・大問の感想（2件）"
         assert literal in math.inner_text()
         assert math.locator("b").count() == 0
         assert page.get_by_role("button", name="数学 大問2のメモを編集", exact=True).evaluate(
@@ -201,6 +202,22 @@ with sync_playwright() as pw:
         panel("数学1A")
         add_or_edit("数学1A 教科全体のメモを書く", "旧表記の記録")
         assert "旧表記の記録" in panel("数学1A").inner_text()
+        page.get_by_role("link",name="感想",exact=True).click()
+        index = page.locator("#reflectionList")
+        assert "計算の見直しに時間を残す" in index.inner_text()
+        assert "図を先に描く" in index.inner_text()
+        assert "共テの振り返り" in index.inner_text()
+        assert "返却前に振り返る" in index.inner_text()
+        page.locator("#reflectionSubject").select_option(label="数学")
+        assert "共テの振り返り" not in index.inner_text()
+        page.locator("#reflectionGroup").select_option("exam")
+        page.locator("#reflectionExam").select_option(label="過去問埋め：サンプル大学 · 1999年度")
+        assert index.locator(".reflection-entry").count() == 1
+        assert "図を先に描く" in index.inner_text()
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth"), page.evaluate("({w:innerWidth,sw:document.documentElement.scrollWidth,bad:[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,15).map(e=>[e.tagName,e.id,e.className,Math.round(e.getBoundingClientRect().right)])})")
+        page.goto("http://atlas.test/study-atlas.html#tag-settings")
+        page.wait_for_url("**#reflections")
+        assert index.is_visible()
         assert not errors, errors
         context.close()
     browser.close()
