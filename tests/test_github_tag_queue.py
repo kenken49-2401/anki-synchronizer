@@ -209,3 +209,21 @@ def test_redirect_never_forwards_job_token(monkeypatch):
         with q.GitHubQueue('owner/repo', 'test-key'):
             pass
     assert len(calls) == 1 and calls[0].startswith('https://api.github.com/')
+
+@pytest.mark.parametrize('event,expected', [('schedule', 8), ('issues', 5), ('workflow_dispatch', 5), ('push', 5)])
+def test_worker_batch_depends_on_event(remote, monkeypatch, event, expected):
+    rows, _ = remote
+    import review_sync
+    for n in range(1, 9):
+        rows[n] = {'number': n, 'title': q.REVIEW_TITLE, 'state': 'open', 'user': {'id': 42}, 'body': str(n)}
+    monkeypatch.setenv('GITHUB_EVENT_NAME', event)
+    monkeypatch.setenv('GITHUB_TOKEN', 'job-test-token')
+    monkeypatch.setenv('GITHUB_REPOSITORY', 'owner/repo')
+    monkeypatch.setenv('ANKI_TAG_IMPORT_ENABLED', 'true')
+    monkeypatch.setenv('PAGES_PASSWORD', PASSWORD)
+    monkeypatch.setattr(q, 'parse_body', lambda b, p: {'format': 'anki-atlas-review', 'id': int(b)})
+    applied = []
+    monkeypatch.setattr(review_sync, 'apply_review', lambda p, *_: applied.append(p['id']) or {'verified': True})
+    assert q.main() == 0
+    assert applied == list(range(1, expected + 1))
+    assert [n for n, row in rows.items() if row['state'] == 'open'] == list(range(expected + 1, 9))

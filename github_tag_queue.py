@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import httpx
 
@@ -29,6 +30,8 @@ REVIEW_PROCESSING = '[Anki Atlas] Review processing - check Anki before retrying
 REVIEW_ATTENTION = '[Anki Atlas] Review needs attention'
 MAX_BODY = 60000
 MAX_REQUESTS = 5
+# Leave time in the 15-minute publish job for a final in-flight item and the snapshot.
+SCHEDULED_DRAIN_SECONDS = 8 * 60
 
 
 class QueueError(ValueError):
@@ -97,7 +100,7 @@ class GitHubQueue:
                 and issue.get('user', {}).get('id') == self.owner['id']
                 and type(issue.get('number')) is int and issue['number'] > 0)
 
-    def pending(self):
+    def pending(self, limit=MAX_REQUESTS):
         result = []
         for page in range(1, 21):
             issues = self.request('GET', '/issues', params={'state': 'open', 'creator': self.owner['login'],
@@ -107,7 +110,7 @@ class GitHubQueue:
             for issue in issues:
                 if self.approved(issue):
                     result.append(issue)
-                    if len(result) >= MAX_REQUESTS:
+                    if limit is not None and len(result) >= limit:
                         return result
             if len(issues) < 30:
                 break
@@ -137,10 +140,15 @@ class GitHubQueue:
             '反映を確認できません。閲覧パスワード・送信データ・対象ノートを確認し、最新のPagesで変更を作り直して新しく送信してください。一部がすでに反映されている場合もあります。このリクエストは自動再試行しません。'})
 
 
-def process_queue(queue, password, hkey, endpoint=None):
+def process_queue(queue, password, hkey, endpoint=None, *, scheduled=False):
     password_bytes(password)
     result = {'applied': 0, 'rejected': 0, 'skipped': 0}
-    for listed in queue.pending():
+    deadline = time.monotonic() + SCHEDULED_DRAIN_SECONDS if scheduled else None
+    # Snapshot candidates before closing any, or pagination of open issues may skip work.
+    for listed in queue.pending(limit=None if scheduled else MAX_REQUESTS):
+        if deadline is not None and time.monotonic() >= deadline:
+            print('Scheduled queue time budget reached; unclaimed requests remain queued.', file=sys.stderr)
+            break  # Only stop between items: leave unclaimed requests pending for the next run.
         issue = queue.current(listed)
         if issue is None:
             result['skipped'] += 1
@@ -199,7 +207,8 @@ def main():
         password_bytes(password)
         with GitHubQueue(os.environ.get('GITHUB_REPOSITORY', ''), os.environ.get('GITHUB_TOKEN', '')) as queue:
             result = process_queue(queue, password, os.environ.get('ANKIWEB_HKEY', ''),
-                                   os.environ.get('ANKIWEB_ENDPOINT') or None)
+                                   os.environ.get('ANKIWEB_ENDPOINT') or None,
+                                   scheduled=os.environ.get('GITHUB_EVENT_NAME') == 'schedule')
         print(json.dumps(result, sort_keys=True))
         return 0
     except Exception:
