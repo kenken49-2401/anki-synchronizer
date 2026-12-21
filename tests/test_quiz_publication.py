@@ -65,3 +65,48 @@ def test_quiz_publication_validates_key_and_binds_encrypted_paths(tmp_path, monk
     bank.write_bytes((root / "web" / "quiz-code.bin").read_bytes())
     with pytest.raises(PackageError):
         pages_site.access_payload(PASSWORD)
+
+
+def test_quiz_editorial_updates_remain_encrypted_and_keep_ids_and_media(tmp_path, monkeypatch):
+    root = tmp_path / "source"
+    shutil.copytree(pages_site.ROOT / "web", root / "web")
+    monkeypatch.setattr(pages_site, "ROOT", root)
+    key = AESGCM.generate_key(bit_length=256)
+    payload = {"format": "atlas-access-v1", "quiz": base64.b64encode(key).decode()}
+    monkeypatch.setattr(pages_site, "access_payload", lambda password: payload)
+    question = {"id": "question-one", "answer": 1, "explanation": "original"}
+    origin = {"media": {"x": "media-id"}, "banks": {
+        "politics.json": {"sections": [{"questions": [question]}]},
+        "principles.json": {"items": {}},
+    }}
+    aad = b"quiz-bank.bin"
+    iv = os.urandom(12)
+    ciphertext = iv + AESGCM(key).encrypt(iv, gzip.compress(json.dumps(origin).encode()), aad)
+    (root / "web" / "quiz-bank.bin").write_bytes(ciphertext)
+    updates = [
+        {"bank": "politics.json", "id": "question-one", "field": "explanation",
+         "before_sha256": hashlib.sha256(b"original").hexdigest(), "text": "fresh editorial"},
+        {"bank": "principles.json", "id": "generated", "field": "items.e3ad5627",
+         "before_sha256": None, "text": "complete order"},
+    ]
+    spec = root / "quiz-explanation-updates.json"
+    spec.write_text(json.dumps(updates))
+    site = tmp_path / "site"
+    pages_site.write_snapshot_assets(site, {}, PASSWORD, b"{}", require_quiz=True)
+    first = (site / "quiz-bank.bin").read_bytes()
+    loader = (site / "quiz-loader.mjs").read_bytes()
+    assert b"fresh editorial" not in first and not (site / spec.name).exists()
+    clear = json.loads(gzip.decompress(AESGCM(key).decrypt(first[:12], first[12:], aad)))
+    question["explanation"] = "fresh editorial"
+    origin["banks"]["principles.json"]["items"]["generated"] = {"e3ad5627": "complete order"}
+    assert clear == origin
+    assert (root / "web" / "quiz-bank.bin").read_bytes() == ciphertext
+    pages_site.write_snapshot_assets(site, {}, PASSWORD, b"{}", require_quiz=True)
+    assert (site / "quiz-loader.mjs").read_bytes() == loader
+    assert (site / "quiz-bank.bin").read_bytes()[:12] != first[:12]
+    updates[0]["before_sha256"] = "0" * 64
+    spec.write_text(json.dumps(updates))
+    second = (site / "quiz-bank.bin").read_bytes()
+    with pytest.raises(PackageError, match="no longer matches"):
+        pages_site.write_snapshot_assets(site, {}, PASSWORD, b"{}", require_quiz=True)
+    assert (site / "quiz-bank.bin").read_bytes() == second

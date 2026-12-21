@@ -290,10 +290,19 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
         raise PackageError("The quiz could not be unlocked for publication.")
     access = encrypt(payload, password)
     _atomic_write(output / ACCESS_NAME, json.dumps(access, separators=(",", ":")).encode())
-    write_public_assets(output, compressed=compressed)
+    bank_override = None
+    editorial = ROOT / "quiz-explanation-updates.json"
+    if editorial.is_file() and "quiz" in payload:
+        from quiz_explanation_updates import BANK_NAME, patch_encrypted_bank
+        base = (ROOT / "web" / BANK_NAME).read_bytes()
+        specification = editorial.read_bytes()
+        version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest()).hexdigest()
+        bank_override = (patch_encrypted_bank(base, base64.b64decode(payload["quiz"], validate=True), specification), version)
+    write_public_assets(output, compressed=compressed, bank_override=bank_override)
 
 
-def write_public_assets(output: Path, *, setup_pending: bool = False, compressed: bool = False) -> None:
+def write_public_assets(output: Path, *, setup_pending: bool = False, compressed: bool = False,
+                        bank_override: tuple[bytes, str] | None = None) -> None:
     """Write only the allowlisted public interface, without accessing Anki or secrets."""
     output.mkdir(parents=True, exist_ok=True)
     assets = {name: (ROOT / "web" / name).read_bytes() for name in sorted(ASSETS)}
@@ -305,10 +314,15 @@ def write_public_assets(output: Path, *, setup_pending: bool = False, compressed
     digest = hashlib.sha256()
     for name, content in assets.items():
         digest.update(name.encode() + b"\0" + str(len(content)).encode() + b"\0" + content)
+    if bank_override is not None:
+        # Keep URLs stable on later publications with identical bank and edits.
+        digest.update(bank_override[1].encode("ascii"))
     version = digest.hexdigest()
     # Do not invalidate a multi-megabyte encrypted bank on unrelated UI changes.
     file_versions = {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()
                      if name.endswith(".bin")}
+    if bank_override is not None:
+        assets["quiz-bank.bin"], file_versions["quiz-bank.bin"] = bank_override
     for name, content in assets.items():
         if name.endswith((".html", ".js", ".mjs", ".css")):
             text = content.decode("utf-8").replace("__ATLAS_BUILD__", version)
