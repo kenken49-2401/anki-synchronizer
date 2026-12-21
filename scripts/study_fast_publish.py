@@ -13,7 +13,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pages_crypto import MAX_PACKAGE_BYTES, PackageError, decrypt, password_bytes
-from pages_site import MAX_MEDIA_PACKAGES, MEDIA_FILE, PACKAGE_NAME, _atomic_write, write_public_assets
+from pages_site import MAX_MEDIA_PACKAGES, MEDIA_FILE, PACKAGE_NAME, _atomic_write, write_snapshot_assets
 
 MAX_MEDIA_TOTAL = 768 * 1024 * 1024
 
@@ -66,8 +66,7 @@ def publish(previous_url: str, password: str, output: Path) -> None:
             if total > MAX_MEDIA_TOTAL or hashlib.sha256(blob).hexdigest() != name[6:-9]:
                 raise PackageError("Published encrypted image is invalid.")
             _atomic_write(output / name, blob)
-        _atomic_write(output / PACKAGE_NAME, encrypted)
-    write_public_assets(output)
+    write_snapshot_assets(output, snapshot, password, encrypted)
 
 
 if __name__ == "__main__":

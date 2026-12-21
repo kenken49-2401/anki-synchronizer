@@ -389,3 +389,30 @@ def test_cards_keep_inert_math_and_label_unsupported_media():
     )
     safe = pages_site.prepare_snapshot(raw)["cards"][0]["front_html"]
     assert safe == "<math><mfrac><mi>x</mi><mn>2</mn></mfrac></math><span>［表示できないメディア］</span>"
+
+
+def test_startup_snapshot_is_encrypted_compatible_and_removed_when_small(tmp_path):
+    data = pages_site.prepare_snapshot(with_image())
+    data["reviews"] = [{"id": i, "card_id": 1, "ease": 3, "type": 1} for i in range(10000)]
+    site = tmp_path / "site"
+    pages_site.build_site(data, PASSWORD, site)
+    startup = site / pages_site.STARTUP_NAME
+    assert startup.stat().st_size < (site / pages_site.PACKAGE_NAME).stat().st_size // 2
+    assert b"PRIVATE_CARD_f128ce" not in startup.read_bytes()
+    assert 'name="anki-atlas-startup"' in (site / "index.html").read_text()
+    assert pages_site.load_package(site / pages_site.PACKAGE_NAME, PASSWORD) == data
+    if shutil.which("node"):
+        script = """
+        import {importPassword, decryptPackage} from './web/vault.mjs';
+        let text = ''; for await (const chunk of process.stdin) text += chunk;
+        const {pkg, password} = JSON.parse(text);
+        const snapshot = await decryptPackage(pkg, await importPassword(password));
+        process.stdout.write(JSON.stringify(snapshot));
+        """
+        result = subprocess.run(["node", "--input-type=module", "-e", script],
+                                input=json.dumps({"pkg": json.loads(startup.read_bytes()), "password": PASSWORD}),
+                                text=True, capture_output=True, check=True, cwd=pages_site.ROOT, timeout=30)
+        assert json.loads(result.stdout) == data
+    pages_site.build_site(pages_site.prepare_snapshot(with_image()), PASSWORD, site)
+    assert not startup.exists()
+    assert 'name="anki-atlas-startup"' not in (site / "index.html").read_text()

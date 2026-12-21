@@ -56,6 +56,26 @@ export function studyReviews(snapshot) {
   return reviews;
 }
 
+function countsForRetention(review) {
+  return Number.isFinite(review.last_interval) &&
+    (review.type === 1 || review.last_interval >= 1 || review.last_interval <= -86400);
+}
+
+// Review IDs are positive Unix milliseconds. Tokyo and UTC have no offset
+// transitions in this range. Other zones need the full timezone rules.
+function reviewDayLookup(timezone, rolloverHour) {
+  const offset = timezone === "Asia/Tokyo" ? 9 : timezone === "UTC" ? 0 : null;
+  if (offset === null || !Number.isInteger(rolloverHour) || rolloverHour < 0 || rolloverHour > 23)
+    return (id) => dayKey(id, timezone, rolloverHour);
+  const shift = (offset - rolloverHour) * 3600000;
+  const days = new Map();
+  return (id) => {
+    const bucket = Math.floor((id + shift) / 86400000);
+    if (!days.has(bucket)) days.set(bucket, dayKey(id, timezone, rolloverHour));
+    return days.get(bucket);
+  };
+}
+
 export function summarize(
   snapshot,
   { timezone = "Asia/Tokyo", now = new Date(), rolloverHour = 0 } = {},
@@ -64,10 +84,17 @@ export function summarize(
   const reviews = studyReviews(snapshot);
   const byCard = new Map();
   const byDay = new Map();
+  const reviewDay = reviewDayLookup(timezone, rolloverHour);
+  const until = new Date(now).valueOf();
+  const retention = { count: 0, correct: 0 };
   let correct = 0;
   for (const r of reviews) {
     const isCorrect = Number(r.ease > 1);
     correct += isCorrect;
+    if (r.id <= until && countsForRetention(r)) {
+      retention.count++;
+      retention.correct += isCorrect;
+    }
     const entry = byCard.get(r.card_id) || {
       count: 0,
       correct: 0,
@@ -79,7 +106,7 @@ export function summarize(
     entry.time += Math.max(0, r.time_ms || 0);
     entry.last = Math.max(entry.last, r.id);
     byCard.set(r.card_id, entry);
-    const day = dayKey(r.id, timezone, rolloverHour);
+    const day = reviewDay(r.id);
     const daily = byDay.get(day) || { count: 0, correct: 0, time: 0 };
     daily.count++;
     daily.correct += isCorrect;
@@ -109,6 +136,7 @@ export function summarize(
     cards: cards.length,
     reviews: reviews.length,
     correct,
+    retention,
     byCard,
     byDay,
     today,
@@ -357,9 +385,10 @@ export function ankiStatistics(
     relearn: 0,
     filtered: 0,
   });
+  const reviewDay = reviewDayLookup(timezone, rolloverHour);
   for (const review of studyReviews(scoped)) {
     if (review.id > until) continue;
-    const day = dayKey(review.id, timezone, rolloverHour),
+    const day = reviewDay(review.id),
       correct = Number(review.ease > 1);
     const row = calendarMap.get(day) || blank(day);
     row.count++;
@@ -521,8 +550,7 @@ export function ankiStatistics(
           : null;
     const eligible = all.filter(
       (r) =>
-        Number.isFinite(r.last_interval) &&
-        (r.type === 1 || r.last_interval >= 1 || r.last_interval <= -86400) &&
+        countsForRetention(r) &&
         (!start || r.day >= start) &&
         (length !== -1 || r.day === start),
     );

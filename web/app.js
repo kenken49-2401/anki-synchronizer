@@ -1,3 +1,4 @@
+import { initialSnapshot } from "./anki-startup.mjs";
 import { renderCardHTML } from "./card-html.mjs";
 import {
   importPassword,
@@ -89,49 +90,6 @@ const views = {
   settings: "接続・設定",
 };
 
-// Like the integrated quiz, overlap the first encrypted download with unlocking.
-// Never reuse this package for an explicit refresh.
-function snapshotPrefetch(fetcher = fetchPackage, now = Date.now) {
-  const ttl = 5 * 60_000;
-  let entry;
-  const discard = () => {
-    const stale = entry;
-    entry = null;
-    if (stale) {
-      clearTimeout(stale.timer);
-      stale.controller.abort();
-    }
-  };
-  function start() {
-    if (entry) return;
-    const controller = new AbortController();
-    const candidate = { controller, until: now() + ttl };
-    entry = candidate;
-    candidate.timer = setTimeout(discard, ttl);
-    candidate.task = fetcher(undefined, undefined, {
-      signal: controller.signal, priority: "low",
-    }).catch(() => null);
-  }
-  async function take() {
-    if (entry && now() >= entry.until) discard();
-    const candidate = entry;
-    if (candidate) {
-      try {
-        const data = await candidate.task;
-        if (data) return data;
-        if (candidate.controller.signal.aborted) throw new Error("初回読み込みを中止しました。");
-      } finally {
-        if (entry === candidate) entry = null;
-        clearTimeout(candidate.timer);
-      }
-    }
-    return fetcher();
-  }
-  return { start, take, discard };
-}
-
-const initialSnapshot = snapshotPrefetch();
-
 const quizEmbed = new URLSearchParams(location.search).get("embed") === "quiz";
 if (quizEmbed) document.documentElement.classList.add("quiz-embed");
 const sessionChannel = typeof BroadcastChannel === "function" ?
@@ -146,7 +104,6 @@ const state = {
   query: "",
   decks: [],
   deviceRemembered: false,
-  ankiStats: null,
   sort: "default",
   groupBy: ["none", "deck", "folder", "added"].includes(
     localStorage.getItem("atlas-grouping"),
@@ -382,12 +339,6 @@ function setSnapshot(snapshot) {
       rolloverHour: visible.source.rollover_hour ?? 4,
     },
   );
-  state.ankiStats = ankiStatistics(visible, {
-    days: state.studyDays,
-    timezone: state.timezone,
-    decks: state.decks,
-    includeSubdecks: state.includeSubdecks,
-  });
 }
 
 async function restoreTagDraft(snapshot) {
@@ -614,6 +565,23 @@ function syncLabel() {
 
 let practiceLifecycle;
 const practiceResume = {current: null};
+async function unlockSnapshot(key) {
+  // Read the device's review state while the encrypted collection is in flight.
+  const hidden = loadHiddenReviews(key).catch(() => new Map());
+  const snapshot = await decryptPackage(await initialSnapshot.take(), key);
+  const urls = await createMediaURLs(snapshot, key);
+  revokeMediaURLs(state.mediaURLs);
+  state.mediaURLs = urls;
+  state.masterKey = key;
+  const [hiddenReviews] = await Promise.all([
+    hidden,
+    restoreTagDraft(snapshot),
+    noteEditor.restore(snapshot),
+  ]);
+  state.hiddenReviews = hiddenReviews;
+  setSnapshot(snapshot);
+}
+
 function login(message = "") {
   practiceLifecycle?.abort();
   practiceResume.current = null;
@@ -639,15 +607,7 @@ function login(message = "") {
       const password = $("#password").value;
       $("#password").value = "";
       const key = await importPassword(password);
-      const snapshot = await decryptPackage(await initialSnapshot.take(), key);
-      const urls = await createMediaURLs(snapshot, key);
-      revokeMediaURLs(state.mediaURLs);
-      state.mediaURLs = urls;
-      state.masterKey = key;
-      try { state.hiddenReviews = await loadHiddenReviews(key); } catch { state.hiddenReviews = new Map(); }
-      await restoreTagDraft(snapshot);
-      await noteEditor.restore(snapshot);
-      setSnapshot(snapshot);
+      await unlockSnapshot(key);
       let deviceMessage = "";
       try {
         if ($("#remember-device").checked) {
@@ -751,9 +711,7 @@ function view() {
 
 function metrics() {
   const s = state.stats;
-  const retention = state.ankiStats.retention.find(
-    (row) => row.period === "all",
-  )?.all;
+  const retention = s.retention;
   const items = [
     [
       "cards",
@@ -766,7 +724,7 @@ function metrics() {
     [
       "check",
       "Ankiの正答率",
-      percent(retention?.correct || 0, retention?.count || 0),
+      percent(retention.correct, retention.count),
       "",
       "間隔が1日以上の復習から集計",
       "teal",
@@ -1431,21 +1389,13 @@ window.addEventListener("hashchange", () => {
 });
 if (state.demo) await refresh();
 else {
-  if (document.querySelector('meta[name="anki-atlas-setup"]')?.content !== "pending") initialSnapshot.start();
   state.busy = true;
   try {
     const key = await loadDeviceKey();
     if (!key) login();
     else {
       state.deviceRemembered = true;
-      const snapshot = await decryptPackage(await initialSnapshot.take(), key);
-      const urls = await createMediaURLs(snapshot, key);
-      state.masterKey = key;
-      try { state.hiddenReviews = await loadHiddenReviews(key); } catch { state.hiddenReviews = new Map(); }
-      state.mediaURLs = urls;
-      await restoreTagDraft(snapshot);
-      await noteEditor.restore(snapshot);
-      setSnapshot(snapshot);
+      await unlockSnapshot(key);
       shell();
     }
   } catch {

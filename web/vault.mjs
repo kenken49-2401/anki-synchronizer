@@ -14,9 +14,14 @@ function decode(value, size) {
     !/^[A-Za-z0-9+/]*={0,2}$/.test(value)
   )
     throw new Error("暗号化ファイルの形式が正しくありません。");
-  const raw = atob(value);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  let bytes;
+  if (typeof Uint8Array.fromBase64 === "function") {
+    bytes = Uint8Array.fromBase64(value);
+  } else {
+    const raw = atob(value);
+    bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  }
   if (size !== undefined && bytes.length !== size)
     throw new Error("暗号化ファイルの形式が正しくありません。");
   return bytes;
@@ -84,7 +89,12 @@ export async function decryptData(pkg, masterKey) {
 }
 
 export async function decryptPackage(pkg, masterKey) {
-  const snapshot = await decryptData(pkg, masterKey);
+  let snapshot = await decryptData(pkg, masterKey);
+  if (snapshot?.format === "anki-atlas-gzip-v1") {
+    const stream = new Blob([decode(snapshot.data)]).stream()
+      .pipeThrough(new DecompressionStream("gzip"));
+    snapshot = await readLimitedJSON(stream, MAX_CLEAR);
+  }
   if (
     snapshot?.schema_version !== 1 ||
     !Array.isArray(snapshot.cards) ||
@@ -136,9 +146,9 @@ export async function encryptData(value, masterKey) {
   }
 }
 
-export async function fetchPackage(url = "./snapshot.enc.json", limit = MAX_PACKAGE, { signal, priority } = {}) {
+export async function fetchPackage(url = "./snapshot.enc.json", limit = MAX_PACKAGE, { signal, priority, cache = "no-store" } = {}) {
   const res = await fetch(url, {
-    cache: "no-store",
+    cache,
     credentials: "omit",
     redirect: "error",
     ...(signal ? { signal } : {}),
@@ -149,7 +159,12 @@ export async function fetchPackage(url = "./snapshot.enc.json", limit = MAX_PACK
       "データはまだ公開されていません。設定手順に沿って最初の更新を実行してください。",
     );
   if (!res.ok) throw new Error("暗号化データを読み込めませんでした。");
-  const reader = res.body.getReader();
+  return readLimitedJSON(res.body, limit);
+}
+
+async function readLimitedJSON(stream, limit) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   const chunks = [];
   let size = 0;
   try {
@@ -158,20 +173,15 @@ export async function fetchPackage(url = "./snapshot.enc.json", limit = MAX_PACK
       if (done) break;
       size += value.length;
       if (size > limit) throw new Error("暗号化ファイルが大きすぎます。");
-      chunks.push(value);
+      chunks.push(decoder.decode(value, { stream: true }));
     }
   } catch (error) {
     await reader.cancel();
     throw error;
   }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
   try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    chunks.push(decoder.decode());
+    return JSON.parse(chunks.join(""));
   } catch {
     throw new Error("暗号化ファイルの形式が正しくありません。");
   }

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 from collections.abc import Iterable
 from contextlib import contextmanager
 from html import escape
@@ -27,9 +29,10 @@ from pages_crypto import MAX_PACKAGE_BYTES, PackageError, decrypt, encrypt, pass
 
 ROOT = Path(__file__).resolve().parent
 PACKAGE_NAME = "snapshot.enc.json"
+STARTUP_NAME = "snapshot-startup.enc.json"
 # Include the Anki quiz deck picker in UI-only builds as well as refresh builds.
 ASSETS = {"study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
-          "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
+          "anki-startup.mjs", "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
           "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "card-media.mjs",
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
           "rich-note-field.mjs", "theme.js", "theme.css",
@@ -202,13 +205,12 @@ def build_site(snapshot: dict, password: str, output: Path, *, seed_output: Path
         raise PackageError("Encrypted package exceeds the size limit.")
     # Never delete or publish an unknown directory that may contain private files.
     if output.is_symlink() or (output.exists() and (
-            not output.is_dir() or any((p.name not in ASSETS | {PACKAGE_NAME, ".nojekyll", BUILD_FILE} and not MEDIA_FILE.fullmatch(p.name))
+            not output.is_dir() or any((p.name not in ASSETS | {PACKAGE_NAME, STARTUP_NAME, ".nojekyll", BUILD_FILE} and not MEDIA_FILE.fullmatch(p.name))
                                       or p.is_symlink() or not p.is_file() for p in output.iterdir()))):
         raise PackageError("Output must be a dedicated site directory with no unknown files or symlinks.")
-    write_public_assets(output)
     for name, content in chunks.items():
         _atomic_write(output / name, content)
-    _atomic_write(output / PACKAGE_NAME, package)
+    write_snapshot_assets(output, compact, password, package)
     for old in output.iterdir():
         if MEDIA_FILE.fullmatch(old.name) and old.name not in chunks:
             old.unlink()
@@ -218,12 +220,33 @@ def build_site(snapshot: dict, password: str, output: Path, *, seed_output: Path
         _atomic_write(seed_output, package)
 
 
-def write_public_assets(output: Path, *, setup_pending: bool = False) -> None:
+def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: bytes) -> None:
+    """Keep the original for sync and older clients. Publish only encrypted files."""
+    startup = output / STARTUP_NAME
+    compressed = False
+    if len(package) >= 256 * 1024:
+        clear = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+        packed = gzip.compress(clear, compresslevel=6, mtime=0)
+        # The compressed bytes are base64 inside the authenticated JSON envelope.
+        if len(packed) * 2 < len(clear):
+            payload = {"format": "anki-atlas-gzip-v1", "data": base64.b64encode(packed).decode("ascii")}
+            encrypted = json.dumps(encrypt(payload, password), separators=(",", ":")).encode()
+            _atomic_write(startup, encrypted)
+            compressed = True
+    if not compressed:
+        startup.unlink(missing_ok=True)
+    _atomic_write(output / PACKAGE_NAME, package)
+    write_public_assets(output, compressed=compressed)
+
+
+def write_public_assets(output: Path, *, setup_pending: bool = False, compressed: bool = False) -> None:
     """Write only the allowlisted public interface, without accessing Anki or secrets."""
     output.mkdir(parents=True, exist_ok=True)
     assets = {name: (ROOT / "web" / name).read_bytes() for name in sorted(ASSETS)}
     if setup_pending:
         assets["index.html"] = assets["index.html"].replace(b"<head>", b'<head><meta name="anki-atlas-setup" content="pending">')
+    if compressed:
+        assets["index.html"] = assets["index.html"].replace(b"<head>", b'<head><meta name="anki-atlas-startup" content="gzip">')
     digest = hashlib.sha256()
     for name, content in assets.items():
         digest.update(name.encode() + b"\0" + str(len(content)).encode() + b"\0" + content)
