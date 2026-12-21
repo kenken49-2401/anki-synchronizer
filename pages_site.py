@@ -35,7 +35,7 @@ ACCESS_NAME = "atlas-access.enc.json"
 ASSETS = {"quiz.html", "quiz-loader.mjs", "quiz.css", "quiz-theme.js", "seikei-material-tables.css",
           "quiz-code.bin", "quiz-bank.bin", "atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
           "anki-startup.mjs", "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
-          "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "card-media.mjs",
+          "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "shared-review-overlay.mjs", "card-media.mjs",
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
           "rich-note-field.mjs", "theme.js", "theme.css",
           "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"}

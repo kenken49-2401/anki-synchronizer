@@ -1,3 +1,4 @@
+import {createSharedReviewReader, selectSharedReview} from "./shared-review-overlay.mjs";
 import { initialSnapshot } from "./anki-startup.mjs";
 import { renderCardHTML } from "./card-html.mjs";
 import {
@@ -466,12 +467,71 @@ function openTagQueue(kind) {
 // durable source for the provisional badge. Never modify the Anki snapshot.
 const tagReviewEntries = new Map();
 const tagReviewScope = snapshot => JSON.stringify(["tag-card", snapshot.source.kind, snapshot.source.profile]);
+// Read-only projection of the encrypted review queue. Never submit a second
+// review, or mutate the source snapshot, when another device's answer arrives.
+let sharedReader, sharedRequest, sharedTimer, nextSharedRead = 0, sharedDelay = 90000;
+let sharedByCard = new Map();
+function stopSharedRead() {
+  clearTimeout(sharedTimer);
+  sharedRequest?.abort();
+  sharedRequest = null;
+}
+function clearSharedReviews() {
+  stopSharedRead();
+  sharedReader?.dispose();
+  sharedReader = null;
+  sharedByCard.clear();
+  nextSharedRead = 0;
+  sharedDelay = 90000;
+}
+function needsSharedReviews() {
+  return sharedReader && !state.demo && state.view === "cards" && !document.hidden;
+}
+function scheduleSharedRead() {
+  clearTimeout(sharedTimer);
+  if (!needsSharedReviews()) { stopSharedRead(); return; }
+  if (!sharedRequest) sharedTimer = setTimeout(readSharedReviews, Math.max(0, nextSharedRead - Date.now()));
+}
+async function readSharedReviews() {
+  if (!needsSharedReviews() || sharedRequest) return;
+  const reader = sharedReader, request = sharedRequest = new AbortController();
+  try {
+    const records = await reader.refresh({signal:request.signal});
+    if (request.signal.aborted || sharedReader !== reader) return;
+    const byCard = new Map();
+    for (const r of records) {
+      if (!byCard.has(r.cardId)) byCard.set(r.cardId, []);
+      byCard.get(r.cardId).push(r);
+    }
+    sharedByCard = byCard;
+    const visible = new Set([...document.querySelectorAll("article [data-answer]")].map(b=>Number(b.dataset.answer)));
+    for (const card of state.baseSnapshot.cards) if (visible.has(card.id)) paintTagRating(card);
+    sharedDelay = 90000;
+  } catch {
+    // Offline/rate-limited: retain the last projection and the local outbox.
+    if (!request.signal.aborted) sharedDelay = Math.min(sharedDelay * 2, 900000);
+  } finally {
+    if (sharedRequest === request) {
+      sharedRequest = null;
+      nextSharedRead = Date.now() + sharedDelay;
+      scheduleSharedRead();
+    }
+  }
+}
+document.addEventListener("visibilitychange", scheduleSharedRead);
 function tagEntry(card) {
   const entry = tagReviewEntries.get(card.id);
-  return entry?.version === card.review_version && entry.status !== "stale" ? entry : null;
+  // The local synchronous click has not acquired a durable cardId yet.
+  const local = entry?.version === card.review_version && entry.status !== "stale" ? {...entry,cardId:card.id} : null;
+  return selectSharedReview(card, sharedByCard.get(card.id) || [], local);
 }
-function tagReviewHint(entry) {
-  if (!entry) return "評価すると右上の正答率にすぐ反映し、Ankiへ送信します。";
+function failedTagReview(card) {
+  return (sharedByCard.get(card.id) || []).some(r => r.version === card.review_version && r.status === "failed");
+}
+function tagReviewHint(entry,card) {
+  if (!entry) return failedTagReview(card) ? "直前の回答はAnkiWebに反映されませんでした。正答率には含めていません。" : "評価すると右上の正答率にすぐ反映します。AnkiWebへの同期は5分ごとの定期処理です。";
+  if (entry.status === "confirmed") return "AnkiWebに反映済みです。閲覧データの更新待ちです。";
+  if (entry.status === "pending") return "受付済み。AnkiWebへの反映待ちです。";
   if (entry.status === "submitted") return "送信済み。Ankiへの反映待ちです。";
   if (entry.status === "unknown") return "送信結果が不明です。再送せずAnkiの履歴を確認してください。";
   if (entry.status === "blocked") return entry.message || "送信できませんでした。接続・設定を確認してください。";
@@ -485,7 +545,7 @@ function paintTagRating(card) {
   article.querySelector(".card-accuracy").outerHTML = cardAccuracyMarkup(card);
   for (const button of article.querySelectorAll("[data-review-rating]")) button.disabled = !!entry && !(entry.status === "blocked" && entry.rating === button.dataset.reviewRating);
   const hint = article.querySelector(".review-hint");
-  if (hint) hint.textContent = tagReviewHint(entry);
+  if (hint) hint.textContent = tagReviewHint(entry,card);
 }
 function rememberTagEntries(result, snapshot) {
   if (!result.entries.length) return;
@@ -543,7 +603,7 @@ async function submitReview(cardId, rating) {
     tagReviewEntries.set(cardId,entry);
     paintTagRating(card);
     await resumeTagReviews();
-    if (live() && tagEntry(card)?.status === "submitted") toast("回答を受け付けました。AnkiWebへの反映待ちです。");
+    if (live() && tagReviewEntries.get(cardId)?.status === "submitted") toast("回答を受け付けました。AnkiWebへの反映待ちです。");
   } catch (err) {
     if (!live()) return;
     if (tagReviewEntries.get(cardId)?.eventId === eventId) tagReviewEntries.delete(cardId);
@@ -648,6 +708,8 @@ async function unlockSnapshot(key) {
     restoreTagDraft(snapshot),
     noteEditor.restore(snapshot),
   ]);
+  clearSharedReviews();
+  if (snapshot.source?.kind === "ankiweb") sharedReader = createSharedReviewReader({key});
   state.hiddenReviews = hiddenReviews;
   setSnapshot(snapshot);
   await resumeTagReviews(false);
@@ -744,6 +806,7 @@ function shell() {
   );
   paintCharts();
   bindView();
+  scheduleSharedRead();
 }
 function navigate(view) {
   state.view = view;
@@ -991,7 +1054,7 @@ function groupSelectedCards(cards) {
 function selectedCards() {
   const zone = state.snapshot.source.timezone || state.timezone;
   const rollover = state.snapshot.source.rollover_hour ?? 4;
-  const visible = state.dueOnly ? state.snapshot.cards.filter((card) => state.hiddenReviews.get(card.id) !== card.review_version || !card.review_version) : state.snapshot.cards;
+  const visible = state.dueOnly ? state.snapshot.cards.filter((card) => state.hiddenReviews.get(card.id) !== card.review_version || !card.review_version || (failedTagReview(card) && !tagEntry(card))) : state.snapshot.cards;
   const cards = filterCards(visible, {...state,
     dueThrough: state.dueOnly ? dayKey(new Date(), zone, rollover) : null,
     dueTimezone: zone, dueRollover: rollover}, state.stats.byCard);
@@ -1002,7 +1065,8 @@ function cardAccuracyMarkup(c) {
   const entry = tagEntry(c);
   const s = entry ? {count:(base?.count || 0) + 1, correct:(base?.correct || 0) + Number(entry.rating !== "again"), time:base?.time} : base;
   const accuracy = s?.count ? Math.round((s.correct / s.count) * 100) : null;
-  return `<div class="card-accuracy"><strong class="${accuracy === null ? "muted" : accuracy < 70 ? "needs-practice" : ""}">${accuracy === null ? "—" : accuracy + "%"}</strong><span>${s?.count || 0} 回回答</span><span>累計 ${minutes(s?.time || 0)} 分</span></div>`;
+  const label = entry?.status === "confirmed" ? "AnkiWeb反映済み" : entry ? (["pending","submitted"].includes(entry.status) ? "反映待ち" : "端末に仮記録") : failedTagReview(c) ? "未反映" : "";
+  return `<div class="card-accuracy"><strong class="${accuracy === null ? "muted" : accuracy < 70 ? "needs-practice" : ""}">${accuracy === null ? "—" : accuracy + "%"}</strong><span>${s?.count || 0} 回回答</span><span>累計 ${minutes(s?.time || 0)} 分</span>${label ? `<small>${label}</small>` : ""}</div>`;
 }
 function renderStudyCard(c, index) {
   return `<article class="study-card"><div class="study-card-main"><span class="card-index">${String(index).padStart(2, "0")}</span><div class="card-content"><div class="card-meta"><span>${esc(c.deck)}</span><span>·</span><span>${esc(c.model)}</span>${c.suspended ? '<span class="suspended">休止中</span>' : ""}</div><div class="card-question rich-card">${cardHTML(c, "front")}</div><div class="card-tags">${c.tags.map((t) => `<button data-tag="${esc(t)}"># ${esc(t.replaceAll("::", " / "))}</button>`).join("")}</div></div>${cardAccuracyMarkup(c)}</div>${noteEditor.button(c)}${tagEditor(c)}<button class="answer-toggle" data-answer="${c.id}" aria-expanded="${state.expanded.has(c.id)}" aria-controls="answer-${c.id}">${state.expanded.has(c.id) ? "答えを隠す" : "答えを見る"}${icon("chevron", 13)}</button><div class="answer-content" id="answer-${c.id}" ${state.expanded.has(c.id) ? "" : "hidden"}><span>ANSWER</span><div class="rich-card">${cardHTML(c, "back")}</div>${
@@ -1016,7 +1080,7 @@ function renderStudyCard(c, index) {
           )
           .join("")}</details>`
       : ""
-  }${state.baseSnapshot?.source?.kind === "ankiweb" && c.review_version && [0, 1, 2, 3, 4].includes(c.queue) ? `<div class="review-ratings" role="group" aria-label="回答をAnkiへ送信">${[["again", "不正解"], ["hard", "難しい"], ["good", "正解"], ["easy", "簡単"]].map(([rating, label]) => `<button type="button" class="review-rating" data-review-card="${c.id}" data-review-rating="${rating}" ${tagEntry(c) && !(tagEntry(c).status === "blocked" && tagEntry(c).rating === rating) ? "disabled" : ""}>${label}</button>`).join("")}</div><p class="review-hint">${esc(tagReviewHint(tagEntry(c)))}</p>` : ""}</div></article>`;
+  }${state.baseSnapshot?.source?.kind === "ankiweb" && c.review_version && [0, 1, 2, 3, 4].includes(c.queue) ? `<div class="review-ratings" role="group" aria-label="回答をAnkiへ送信">${[["again", "不正解"], ["hard", "難しい"], ["good", "正解"], ["easy", "簡単"]].map(([rating, label]) => `<button type="button" class="review-rating" data-review-card="${c.id}" data-review-rating="${rating}" ${tagEntry(c) && !(tagEntry(c).status === "blocked" && tagEntry(c).rating === rating) ? "disabled" : ""}>${label}</button>`).join("")}</div><p class="review-hint">${esc(tagReviewHint(tagEntry(c),c))}</p>` : ""}</div></article>`;
 }
 function cardResults() {
   const cards = selectedCards(),
@@ -1513,6 +1577,7 @@ watchUpdates({
 });
 
 function lockSession() {
+  clearSharedReviews();
   practiceLifecycle?.abort();
   practiceResume.current = null;
   state.masterKey = null;

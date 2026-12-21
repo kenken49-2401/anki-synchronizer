@@ -230,3 +230,27 @@ export async function flushQuizReviews(key, {isCurrent = () => true, cardVersion
     return {configured:Boolean(d.token), entries:entriesIn(d, scope).map(publicEntry)};
   });
 }
+
+/** GET only, for the two same-repository collections used by the shared review view. */
+export async function fetchReviewFeed(key, input, options = {}) {
+  const url = new URL(input);
+  if (url.username || url.password || url.hash ||
+      ![API, API + "/comments"].includes(url.origin + url.pathname) ||
+      (options.method || "GET").toUpperCase() !== "GET" || options.body != null)
+    throw new Error("回答の取得先が正しくありません。");
+  const h = new Headers(options.headers);
+  h.delete("Authorization");
+  h.set("Accept", "application/vnd.github+json");
+  h.set("X-GitHub-Api-Version", "2022-11-28");
+  let token;
+  try { token = (await read(key)).token; } catch { /* an unlocked snapshot may be read without an owner token */ }
+  if (token) h.set("Authorization", "Bearer " + token);
+  const fetchOptions = {method: "GET", headers: h, signal: options.signal, cache: "no-store",
+    credentials: "omit", redirect: "error", referrerPolicy: "no-referrer"};
+  const result = await fetch(url, fetchOptions);
+  if (token && result.status === 401) {
+    h.delete("Authorization");
+    return fetch(url, fetchOptions);
+  }
+  return result;
+}
