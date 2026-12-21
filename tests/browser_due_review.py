@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
   def review(front,rating):
    item=page.locator('.study-card').filter(has_text=front);item.get_by_role('button',name='答えを見る').click();item.get_by_role('button',name=rating,exact=True).click()
   review('Card A','正解');page.get_by_text('回答を送信しました。定時更新でAnkiへの反映を確認します。').wait_for();assert page.get_by_text('Card A').count()==0
-  mode[0]='fail';review('Card B','簡単');page.get_by_text('GitHubに送信できませんでした（HTTP 403）。設定を確認してください。').wait_for();assert page.get_by_text('Card B').count()==1
+  mode[0]='fail';review('Card B','簡単');page.get_by_text('GitHubに受理されませんでした（HTTP 403）。接続設定を確認してください。').wait_for();assert page.get_by_text('Card B').count()==1
   mode[0]='ok';page.locator('.study-card').filter(has_text='Card B').get_by_role('button',name='簡単',exact=True).click();page.get_by_text('Card B').wait_for(state='detached');review('Card C','難しい');page.get_by_text('回答を送信しました。定時更新でAnkiへの反映を確認します。').wait_for();assert page.get_by_text('Card C').count()==1
   page.reload(wait_until='networkidle');page.locator('.app-layout').wait_for();page.get_by_role('button',name='タグ別カード',exact=True).click();page.get_by_label('今日までが期限').check();assert page.get_by_text('Card A').count()==0 and page.get_by_text('Card B').count()==0 and page.get_by_text('Card C').count()==1;page.get_by_label('今日までが期限').uncheck();assert page.get_by_text('Card A').count()==1
   mode[0]='fail';page.get_by_role('button',name='今すぐ同期').click();page.get_by_text('同期を開始できません。GitHubトークンにActions: Read and writeを追加してください。').wait_for();assert len(requests)==1

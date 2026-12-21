@@ -25,9 +25,9 @@ with tempfile.TemporaryDirectory() as d:
   stored=page.evaluate('JSON.stringify(localStorage)');assert 'github_pat_test_token' not in stored
   page.get_by_role('button',name='タグ別カード',exact=True).click();page.locator('[data-answer]').first.click();page.locator('.review-ratings').first.get_by_role('button',name='正解',exact=True).click();page.get_by_text('回答を送信しました。定時更新でAnkiへの反映を確認します。').wait_for()
   sent=json.loads(calls[-1].post_data); assert sent['title']=='[Anki Atlas] Encrypted review';payload=decrypt(json.loads(sent['body'].split('\n')[2]),PASSWORD);assert payload['rating']=='good';assert payload['card_id']==card['id'];assert 'good' not in sent['body']
-  page.locator('.review-ratings').first.get_by_role('button',name='正解',exact=True).click();page.get_by_text('このカードの回答は送信済みか確認待ちです。Ankiの履歴と更新を確認してください。').wait_for();assert len(calls)==2
+  assert page.locator('.review-ratings').first.get_by_role('button',name='正解',exact=True).is_disabled();assert len([r for r in calls if r.method=='POST'])==1
   fail[0]=True
   result=page.evaluate('''async()=>{const {submitAutomaticReview}=await import('./review-auto.mjs');const {importPassword}=await import('./vault.mjs');const k=await importPassword(%s);const c={id:9999,review_version:'b'.repeat(64)};let errors=[];for(let i=0;i<2;i++){try{await submitAutomaticReview(k,c,'good')}catch(e){errors.push(e.message)}}return errors}''' % json.dumps(PASSWORD))
-  assert '送信結果を確認できません' in result[0] and '送信済みか確認待ち' in result[1];assert len(calls)==3
+  assert '送信結果を確認できません' in result[0] and '送信済みか確認待ち' in result[1];assert len([r for r in calls if r.method=='POST'])==2
   print('automatic encrypted submission and duplicate guard passed');b.close()
  server.shutdown()
