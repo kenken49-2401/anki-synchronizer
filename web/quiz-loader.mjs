@@ -63,6 +63,28 @@ function assetReader(key, {banks, media}, masterKey) {
       }
     }
   }
+  function offerRetry(name) {
+    const matches = [...owners].filter(([node, item]) =>
+      item.name === name && node.isConnected && item.failed);
+    if (!matches.length || matches.some(([, item]) => item.retry?.isConnected)) return;
+    const [node, item] = matches[0];
+    const retry = document.createElement("button");
+    retry.className = "secondary";
+    retry.type = "button";
+    retry.textContent = "画像を再読み込み";
+    retry.onclick = () => {
+      retry.remove();
+      for (const [target, current] of owners) {
+        if (current.name !== name || !current.failed || !target.isConnected) continue;
+        current.failed = false;
+        target.setAttribute("aria-busy", "true");
+        void attach(target, current);
+      }
+    };
+    item.retry = retry;
+    // The scan itself may be wrapped in its zoom link.
+    (node.closest("a") ?? node).after(retry);
+  }
   async function attach(node, owner) {
     const { name, attribute } = owner;
     try {
@@ -86,17 +108,8 @@ function assetReader(key, {banks, media}, masterKey) {
     } catch {
       if (owners.get(node) === owner && node.isConnected) {
         node.removeAttribute("aria-busy");
-        const retry = document.createElement("button");
-        retry.className = "secondary";
-        retry.type = "button";
-        retry.textContent = "画像を再読み込み";
-        retry.onclick = () => {
-          retry.remove();
-          node.setAttribute("aria-busy", "true");
-          void attach(node, owner);
-        };
-        owner.retry = retry;
-        node.after(retry);
+        owner.failed = true;
+        offerRetry(name);
       }
     } finally {
       prune();
@@ -110,7 +123,7 @@ function assetReader(key, {banks, media}, masterKey) {
     node.setAttribute("aria-busy", "true");
     // A link inside a closed details element must not start a full-page
     // download. Images needed to determine the layout load immediately.
-    if (visible && (attribute === "href" || node.loading === "lazy")) visible.observe(node);
+    if (visible && !gallery.has(owner.name) && (attribute === "href" || node.loading === "lazy")) visible.observe(node);
     else void attach(node, owner);
   }
   new MutationObserver(prune).observe(document.getElementById("app"), {childList: true, subtree: true});
