@@ -46,7 +46,7 @@ export async function importPassword(password) {
   }
 }
 
-export async function decryptData(pkg, masterKey) {
+async function openEnvelope(pkg, masterKey, cached) {
   if (
     !pkg ||
     pkg.format !== FORMAT ||
@@ -61,7 +61,9 @@ export async function decryptData(pkg, masterKey) {
   if (data.length < 16 || data.length > MAX_CLEAR + 16)
     throw new Error("暗号化ファイルが大きすぎます。");
   try {
-    const key = await crypto.subtle.deriveKey(
+    // A remembered, non-extractable access key is useful only for the same salt.
+    // Every open still authenticates the current response, including its tag.
+    const key = cached?.salt === pkg.salt ? cached.key : await crypto.subtle.deriveKey(
       { name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" },
       masterKey,
       { name: "AES-GCM", length: 256 },
@@ -77,7 +79,7 @@ export async function decryptData(pkg, masterKey) {
       const snapshot = JSON.parse(
         new TextDecoder("utf-8", { fatal: true }).decode(clear),
       );
-      return snapshot;
+      return { value: snapshot, proof: { salt: pkg.salt, key } };
     } finally {
       new Uint8Array(clear).fill(0);
     }
@@ -86,6 +88,23 @@ export async function decryptData(pkg, masterKey) {
       "復号できません。パスワード、またはファイルの破損を確認してください。",
     );
   }
+}
+
+export async function decryptData(pkg, masterKey) {
+  return (await openEnvelope(pkg, masterKey)).value;
+}
+
+export async function unlockAccess(pkg, masterKey, cached) {
+  let result;
+  try {
+    result = await openEnvelope(pkg, masterKey, cached);
+  } catch (error) {
+    // A damaged, optional cache must not disable a valid saved master key.
+    if (!cached || cached.salt !== pkg?.salt) throw error;
+    result = await openEnvelope(pkg, masterKey);
+  }
+  if (result.value?.format !== "atlas-access-v1") throw new Error("認証に失敗しました。");
+  return result;
 }
 
 export async function decryptPackage(pkg, masterKey) {

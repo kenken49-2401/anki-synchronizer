@@ -187,3 +187,54 @@ test("malformed stored records fail without silently deleting remembered state",
   await assert.rejects(store.loadDeviceKey(), { code: "invalid-record" });
   assert.equal(data.has("master-key"), true);
 });
+
+test("only authenticated, non-extractable access keys are reusable for the current envelope", async () => {
+  const {unlockAccess} = await import("../web/vault.mjs");
+  const {store, databases} = browser();
+  const first = await encryptData({format:"atlas-access-v1"}, key);
+  const {proof} = await unlockAccess(first, key);
+  assert.equal(proof.key.extractable, false);
+  assert.deepEqual(proof.key.usages, ["decrypt"]);
+  await assert.rejects(crypto.subtle.exportKey("raw", proof.key));
+  await store.rememberDevice(key, {...proof, unused: "do not persist"});
+  const saved = await store.loadDeviceSession();
+  assert.equal(saved.proof.unused, undefined);
+  assert.equal((await unlockAccess(first, saved.key, saved.proof)).proof.key, saved.proof.key);
+  const changed = await encryptData({format:"atlas-access-v1", updated:true}, key);
+  const rotated = await unlockAccess(changed, saved.key, saved.proof);
+  assert.equal(rotated.value.updated, true);
+  assert.notEqual(rotated.proof.key, saved.proof.key);
+  // Authenticating the envelope is mandatory even with a cached key.
+  await assert.rejects(unlockAccess({...first, ciphertext:changed.ciphertext}, saved.key, saved.proof));
+  await assert.rejects(unlockAccess(await encryptData({format:"other"}, key), saved.key));
+  const bad = await crypto.subtle.generateKey({name:"AES-GCM",length:256}, true, ["decrypt"]);
+  await assert.rejects(store.rememberDevice(key, {key:bad,salt:proof.salt}), {code:"invalid-key"});
+  const data = databases.values().next().value;
+  data.get("master-key").proof = {key:bad, salt:proof.salt};
+  assert.equal((await store.loadDeviceSession()).proof, undefined);
+  assert.ok(await store.loadDeviceKey());
+});
+
+test("a delayed access-key update can neither revive a logout nor replace a newer login", async () => {
+  const {unlockAccess} = await import("../web/vault.mjs");
+  const {store, databases} = browser();
+  const {proof} = await unlockAccess(await encryptData({format:"atlas-access-v1"}, key), key);
+  await store.rememberDevice(key);
+  const session = await store.loadDeviceSession();
+  await store.forgetDevice();
+  assert.equal(await store.cacheAccessProof(session.id, proof), false);
+  assert.equal(await store.loadDeviceKey(), null);
+  await store.rememberDevice(key);
+  assert.equal(await store.cacheAccessProof(session.id, proof), false);
+  const newer = await store.loadDeviceSession();
+  assert.notEqual(newer.id, session.id);
+  assert.equal(newer.proof, undefined);
+  const data = databases.values().next().value;
+  data.set("master-key", {version:1, key});
+  const old = await store.loadDeviceSession();
+  assert.equal(old.id, undefined);
+  assert.equal(await store.cacheAccessProof(old.id, proof), true);
+  const upgraded = await store.loadDeviceSession();
+  assert.ok(upgraded.id);
+  assert.equal(upgraded.proof.salt, proof.salt);
+});

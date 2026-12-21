@@ -1,5 +1,5 @@
-import { importPassword, decryptData, fetchPackage } from "./vault.mjs";
-import { loadDeviceKey, rememberDevice, forgetDevice } from "./device-session.mjs";
+import { importPassword, unlockAccess, fetchPackage } from "./vault.mjs";
+import { loadDeviceSession, cacheAccessProof, rememberDevice, forgetDevice } from "./device-session.mjs";
 
 const base = new URL("./", import.meta.url);
 const channel = typeof BroadcastChannel === "function"
@@ -15,11 +15,6 @@ function lock() {
 export async function requireAccess(title, preload) {
   const root = document.getElementById("atlas-access");
   const readAccess = () => fetchPackage(new URL("atlas-access.enc.json", base), 16384);
-  const verify = async (envelope, key) => {
-    const result = await decryptData(envelope, key);
-    if (result?.format !== "atlas-access-v1") throw new Error("認証に失敗しました。");
-    return { access: result, masterKey: key };
-  };
   channel?.addEventListener("message", event => {
     if (event.data === "logout") lock();
   });
@@ -29,15 +24,17 @@ export async function requireAccess(title, preload) {
   let warning = "";
   let access;
   // The small authentication envelope is public ciphertext. Start revalidation
-  // while the browser opens IndexedDB. A manual attempt always gets a fresh copy.
+  // while the browser opens IndexedDB. Refresh again for a slow manual sign-in.
   const started = Date.now();
   const pending = readAccess();
   pending.catch(() => {});
-  const saved = await loadDeviceKey().catch(() => null);
+  const saved = await loadDeviceSession().catch(() => null);
   if (saved) {
     preload?.();
     try {
-      access = await verify(await pending, saved);
+      const {value, proof} = await unlockAccess(await pending, saved.key, saved.proof);
+      if (proof.key !== saved.proof?.key) void cacheAccessProof(saved.id, proof).catch(() => {});
+      access = {access: value, masterKey: saved.key};
     } catch {
       warning = "自動ログインできませんでした。通信状態を確認して再度ログインしてください。";
     }
@@ -76,14 +73,14 @@ export async function requireAccess(title, preload) {
           let key, result;
           try {
             key = await importPassword(password);
-            result = await verify(envelope, key);
+            result = await unlockAccess(envelope, key);
           } catch {
             error.textContent = "閲覧パスワードを確認してください。";
             input.focus();
             return;
           }
           try {
-            if (remember) await rememberDevice(key);
+            if (remember) await rememberDevice(key, result.proof);
             else await forgetDevice();
           } catch {
             if (!remember && saved) {
@@ -92,7 +89,7 @@ export async function requireAccess(title, preload) {
             }
             alert("端末を記憶できなかったため、今回はこのページだけでログインします。");
           }
-          resolve(result);
+          resolve({access: result.value, masterKey: key});
         } catch {
           error.textContent = "ログイン情報を取得できません。通信状態を確認して再度お試しください。";
         } finally {
