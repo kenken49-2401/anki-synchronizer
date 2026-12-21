@@ -50,7 +50,7 @@ def test_site_contains_only_public_assets_and_ciphertext(tmp_path):
     site = tmp_path / "site"
     seed = tmp_path / "pages-data" / pages_site.PACKAGE_NAME
     pages_site.build_site(data, PASSWORD, site, seed_output=seed)
-    assert {p.name for p in site.iterdir()} == pages_site.ASSETS | {".nojekyll", pages_site.PACKAGE_NAME, pages_site.BUILD_FILE}
+    assert {p.name for p in site.iterdir()} == pages_site.ASSETS | {".nojekyll", pages_site.PACKAGE_NAME, pages_site.ACCESS_NAME, pages_site.BUILD_FILE}
     for path in site.iterdir():
         contents = path.read_bytes()
         assert b"PRIVATE_CARD_f128ce" not in contents

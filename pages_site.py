@@ -30,8 +30,9 @@ from pages_crypto import MAX_PACKAGE_BYTES, PackageError, decrypt, encrypt, pass
 ROOT = Path(__file__).resolve().parent
 PACKAGE_NAME = "snapshot.enc.json"
 STARTUP_NAME = "snapshot-startup.enc.json"
+ACCESS_NAME = "atlas-access.enc.json"
 # Include the Anki quiz deck picker in UI-only builds as well as refresh builds.
-ASSETS = {"study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
+ASSETS = {"atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
           "anki-startup.mjs", "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
           "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "card-media.mjs",
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
@@ -205,7 +206,7 @@ def build_site(snapshot: dict, password: str, output: Path, *, seed_output: Path
         raise PackageError("Encrypted package exceeds the size limit.")
     # Never delete or publish an unknown directory that may contain private files.
     if output.is_symlink() or (output.exists() and (
-            not output.is_dir() or any((p.name not in ASSETS | {PACKAGE_NAME, STARTUP_NAME, ".nojekyll", BUILD_FILE} and not MEDIA_FILE.fullmatch(p.name))
+            not output.is_dir() or any((p.name not in ASSETS | {PACKAGE_NAME, STARTUP_NAME, ACCESS_NAME, ".nojekyll", BUILD_FILE} and not MEDIA_FILE.fullmatch(p.name))
                                       or p.is_symlink() or not p.is_file() for p in output.iterdir()))):
         raise PackageError("Output must be a dedicated site directory with no unknown files or symlinks.")
     for name, content in chunks.items():
@@ -236,6 +237,9 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
     if not compressed:
         startup.unlink(missing_ok=True)
     _atomic_write(output / PACKAGE_NAME, package)
+    # Verify a remembered key without fetching the Anki collection on other pages.
+    access = encrypt({"format": "atlas-access-v1"}, password)
+    _atomic_write(output / ACCESS_NAME, json.dumps(access, separators=(",", ":")).encode())
     write_public_assets(output, compressed=compressed)
 
 

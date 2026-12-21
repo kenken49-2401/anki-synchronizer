@@ -1,0 +1,35 @@
+body[data-locked] { margin: 0; display: block; }
+body[data-locked] > :not(#atlas-access) { display: none !important; }
+#atlas-access {
+  --login-accent: #307859;
+  --login-paper: #fff;
+  --login-ink: #213b31;
+  --login-muted: #597167;
+  --login-line: #d4e4db;
+  display: grid; place-items: center; min-height: 100vh; min-height: 100svh;
+  padding: 22px; color: var(--login-ink);
+  font: 16px/1.55 system-ui, -apple-system, sans-serif;
+}
+body[data-quiz] #atlas-access { --login-accent: #18628d; --login-ink: #17324a; --login-muted: #4b6578; --login-line: #cfe5f1; }
+:root[data-theme="dark"] body #atlas-access {
+  --login-paper: #1e252e; --login-ink: #ecf0f5; --login-muted: #bccbd8; --login-line: #405263;
+}
+#atlas-access .atlas-login {
+  display: grid; gap: 12px; width: min(100%, 410px); margin: 0; background: var(--login-paper);
+  padding: clamp(20px, 5vw, 36px); border: 1px solid var(--login-line); border-radius: 21px;
+  box-shadow: 0 12px 40px #153e4610;
+}
+#atlas-access header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+#atlas-access header span { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; font: bold 24px Georgia, serif; background: var(--login-accent); color: white; }
+#atlas-access h1 { margin: 0; font-size: 24px; color: inherit; }
+#atlas-access label { display: flex; gap: 9px; align-items: center; font-size: 15px; font-weight: 600; color: inherit; }
+#atlas-access input[type=password] { width: 100%; min-width: 0; min-height: 48px; background: transparent; color: inherit; font-size: 16px; padding: 9px 12px; border: 1px solid var(--login-line); border-radius: 10px; }
+#atlas-access input[type=checkbox] { margin: 0; width: 18px; height: 18px; accent-color: var(--login-accent); }
+#atlas-access small { color: var(--login-muted); font-size: 13px; }
+#atlas-access [role=alert] { margin: 0; font-size: 14px; color: #b03936; }
+:root[data-theme="dark"] #atlas-access [role=alert] { color: #ffadb1; }
+#atlas-access [role=alert]:empty { display: none; }
+#atlas-access button { margin-top: 6px; min-height: 48px; border: 0; border-radius: 10px; background: var(--login-accent); color: white; font-weight: 700; font-size: 16px; }
+.atlas-account { display: flex; gap: 12px; align-items: center; }
+body [data-atlas-logout] { background: transparent; color: inherit; font: inherit; font-weight: 650; padding: 6px; min-height: 44px; border: none; }
+@media (max-width: 520px) { .atlas-account a { display: none; } }
