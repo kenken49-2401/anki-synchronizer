@@ -12,6 +12,14 @@ export function newer(a, b) {
 const key = id => prefix + encodeURIComponent(id);
 function read(id) { const s = localStorage.getItem(key(id)); return s ? JSON.parse(s) : null; }
 function write(id,r) { localStorage.setItem(key(id), JSON.stringify(r)); }
+const observers = new WeakMap();
+function notifyMounted(){
+  for(const panel of document.querySelectorAll('.quiz-personal-comment')) observers.get(panel)?.();
+}
+if(typeof window!=='undefined' && typeof document!=='undefined'){
+  window.addEventListener(eventName,notifyMounted);
+  window.addEventListener('storage',e=>{if(e.key?.startsWith(prefix))notifyMounted();});
+}
 function changed() { window.dispatchEvent(new Event(eventName)); }
 export function mergeSnapshot(snapshot) {
   // Mutate only this reserved field of the existing, authenticated snapshot.
@@ -48,6 +56,12 @@ export function control(id, sync, label='コメント') {
   node.append(toggle,field,save,status);
   try {initial=refresh();field.value=initial?.text||'';}
   catch {toggle.textContent=label; node.append('このブラウザでは保存できません。');field.disabled=save.disabled=true;}
+  observers.set(node,()=>{
+    try{
+      const value=refresh();
+      if(field.value===(initial?.text||'')){ initial=value;field.value=value?.text||'';resize(); }
+    }catch{}
+  });
   field.oninput=()=>{status.textContent='未保存';resize();};
   node.ontoggle=()=>{if(node.open){try{const value=refresh();if(field.value===(initial?.text||'')){initial=value;field.value=value?.text||'';}}catch{}resize();}};
   save.onclick=()=>{

@@ -1,13 +1,13 @@
 """Apply narrow UI hooks to the authenticated quiz program at publication.
 Never writes clear program/bank/keys. Reject an unknown program (keep the previous site).
 """
-import base64
 import gzip
 import hashlib
 import os
 import re
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pages_crypto import PackageError
+from quiz_english_restore import restore
 
 HOOK_VERSION = 'quiz-comments-1'
 # Identifiers are intentionally matched rather than using question prose or positions.
@@ -68,8 +68,20 @@ def encrypted_program(base,key):
     aad=b'quiz-code.bin'
     aes=AESGCM(key)
     source=gzip.decompress(aes.decrypt(base[:12],base[12:],aad)).decode()
-    updated=patch_program(source)
-    raise PackageError("Quiz comment hooks verified; release integration pending")
+    try:
+        restored=restore(source)
+    except ValueError as exc:
+        raise PackageError(str(exc)) from None
+    updated=patch_program(restored)
+    # Refuse syntax-invalid rewritten JavaScript before encrypting or publishing.
+    # The only subprocess receives program text on stdin, never keys or environment;
+    # syntax error output may contain a line of source, so discard both streams.
+    import subprocess
+    check=subprocess.run(["node","--check","--input-type=module"],input=updated.encode(),
+                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env={},timeout=30)
+    if check.returncode:
+        raise PackageError("Question comment/English integration: JavaScript syntax check failed")
+    print("Protected quiz: English class exercises active; other English archive entry retained.")
     iv=os.urandom(12)
     packed=gzip.compress(updated.encode(),compresslevel=6,mtime=0)
     return iv+aes.encrypt(iv,packed,aad), hashlib.sha256(updated.encode()).hexdigest()
