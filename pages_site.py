@@ -33,7 +33,7 @@ STARTUP_NAME = "snapshot-startup.enc.json"
 ACCESS_NAME = "atlas-access.enc.json"
 # Include the Anki quiz deck picker in UI-only builds as well as refresh builds.
 ASSETS = {"quiz.html", "quiz-loader.mjs", "quiz.css", "quiz-theme.js", "seikei-material-tables.css",
-          "quiz-code.bin", "quiz-bank.bin", "atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
+          "quiz-code.bin", "quiz-bank.bin", "quiz-comments.mjs", "atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
           "anki-startup.mjs", "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
           "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "shared-review-overlay.mjs", "card-media.mjs",
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
@@ -298,11 +298,23 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
         specification = editorial.read_bytes()
         version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest()).hexdigest()
         bank_override = (patch_encrypted_bank(base, base64.b64decode(payload["quiz"], validate=True), specification), version)
-    write_public_assets(output, compressed=compressed, bank_override=bank_override)
+    program_override = None
+    if (ROOT / "quiz_comment_hooks.py").is_file() and "quiz" in payload:
+        from quiz_comment_hooks import encrypted_program
+        try:
+            program_override = encrypted_program((ROOT / "web" / "quiz-code.bin").read_bytes(),
+                                                 base64.b64decode(payload.get("program", payload["quiz"]), validate=True))
+            print("Quiz question comments: all question and sync hooks verified.")
+        except PackageError as exc:
+            # Do not block other releases or the five-minute background sync
+            # when a future quiz program has incompatible insertion points.
+            print("::warning::" + str(exc) + "; original protected quiz retained.")
+    write_public_assets(output, compressed=compressed, bank_override=bank_override, program_override=program_override)
 
 
 def write_public_assets(output: Path, *, setup_pending: bool = False, compressed: bool = False,
-                        bank_override: tuple[bytes, str] | None = None) -> None:
+                        bank_override: tuple[bytes, str] | None = None,
+                        program_override: tuple[bytes, str] | None = None) -> None:
     """Write only the allowlisted public interface, without accessing Anki or secrets."""
     output.mkdir(parents=True, exist_ok=True)
     assets = {name: (ROOT / "web" / name).read_bytes() for name in sorted(ASSETS)}
@@ -317,12 +329,16 @@ def write_public_assets(output: Path, *, setup_pending: bool = False, compressed
     if bank_override is not None:
         # Keep URLs stable on later publications with identical bank and edits.
         digest.update(bank_override[1].encode("ascii"))
+    if program_override is not None:
+        digest.update(program_override[1].encode("ascii"))
     version = digest.hexdigest()
     # Do not invalidate a multi-megabyte encrypted bank on unrelated UI changes.
     file_versions = {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()
                      if name.endswith(".bin")}
     if bank_override is not None:
         assets["quiz-bank.bin"], file_versions["quiz-bank.bin"] = bank_override
+    if program_override is not None:
+        assets["quiz-code.bin"], file_versions["quiz-code.bin"] = program_override
     for name, content in assets.items():
         if name.endswith((".html", ".js", ".mjs", ".css")):
             text = content.decode("utf-8").replace("__ATLAS_BUILD__", version)

@@ -1,5 +1,7 @@
 import { requireAccess, showApp } from "./atlas-access.mjs";
 
+import * as quizQuestionComments from "./quiz-comments.mjs";
+
 const mediaRoot = "https://raw.githubusercontent.com/kenken49-2401/anki-synchronizer/8f275c4567915bcd63d1e149e3bf3c2605506dc6/";
 const encoder = new TextEncoder();
 const pathOf = path => path.split("?")[0].replace(/^\.\//, "");
@@ -190,6 +192,7 @@ async function start() {
     }),
     unpack(key, "quiz-bank.bin", bank).then(response => response.json()),
   ]);
+  globalThis.quizQuestionComments = quizQuestionComments;
   app.start(assetReader(key, data, masterKey));
 }
 
