@@ -192,7 +192,7 @@ async function start() {
     }),
     unpack(key, "quiz-bank.bin", bank).then(response => response.json()),
   ]);
-  // Bind after access succeeds and before starting the comment-enabled quiz.
+  // Bind after access succeeds and before starting the comment-enabled exercise screens.
   globalThis.quizQuestionComments = quizQuestionComments;
   app.start(assetReader(key, data, masterKey));
 }

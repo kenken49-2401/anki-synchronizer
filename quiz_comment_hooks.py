@@ -76,8 +76,10 @@ def encrypted_program(base,key):
     # Refuse syntax-invalid rewritten JavaScript before encrypting or publishing.
     # The only subprocess receives program text on stdin, never keys or environment;
     # syntax error output may contain a line of source, so discard both streams.
-    import subprocess
-    check=subprocess.run(["node","--check","--input-type=module"],input=updated.encode(),
+    import shutil, subprocess
+    node=shutil.which("node")
+    if not node: raise PackageError("Node.js is required to validate the protected quiz")
+    check=subprocess.run([node,"--check","--input-type=module"],input=updated.encode(),
                          stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env={},timeout=30)
     if check.returncode:
         raise PackageError("Question comment/English integration: JavaScript syntax check failed")
