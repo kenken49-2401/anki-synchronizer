@@ -192,6 +192,7 @@ async function start() {
     }),
     unpack(key, "quiz-bank.bin", bank).then(response => response.json()),
   ]);
+  // Only the authenticated quiz receives these per-question hooks.
   globalThis.quizQuestionComments = quizQuestionComments;
   app.start(assetReader(key, data, masterKey));
 }

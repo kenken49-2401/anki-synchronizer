@@ -1,6 +1,7 @@
 """Apply narrow UI hooks to the authenticated quiz program at publication.
 Never writes clear program/bank/keys. Reject an unknown program (keep the previous site).
 """
+import base64
 import gzip
 import hashlib
 import os
@@ -16,19 +17,59 @@ RULES = (
     ('archive', r'review\.append\(savedPrompt\)\s*;', r'\g<0>review.append(globalThis.quizQuestionComments.control(q.id,requestSync));'),
     ('sync', r'if\s*\(\s*JSON\.stringify\(snapshot\.devices\[id\]\s*\?\?\s*\{\}\)\s*===\s*JSON\.stringify\(mine\)\s*\)', r'if (!globalThis.quizQuestionComments.mergeSnapshot(snapshot) && JSON.stringify(snapshot.devices[id] ?? {}) === JSON.stringify(mine))'),
 )
+IDENT = r'[$a-zA-Z_][$a-zA-Z_0-9]*'
+
 def patch_program(source):
+    text=source
     for label,pattern,replacement in RULES:
-        source,n=re.subn(pattern,replacement,source)
-        if n != 1:
-            raise PackageError('Quiz comment hooks did not match: ' + ','.join(
-                f'{key}={len(re.findall(rule, source))}' for key,rule,_ in RULES))
-    return source
+        text,n=re.subn(pattern,replacement,text)
+        if n!=1: break
+    else: return text
+    # Minified JS keeps property names and data attributes. Identify the
+    # enclosing sync function and stable per-question ID from those anchors.
+    marks=('practice','diagram','archive','sync')
+    v=IDENT
+    pats=(
+        rf'(?P<q>{v})\.structure\s*&&\s*(?P<c>{v})\.classList\.add\(["\']structure-card["\']\)',
+        rf'(?P<f>{v})\.setAttribute\(["\']aria-label["\'],\s*["\'](?:問題 |\\u554[fF]\\u984[cC] )["\']\s*\+\s*(?P<q>{v})\.number\s*\+\s*["\'](?: の解答| \\u306[eE]\\u89[eE]3\\u7[bB]54)["\']\)',
+        rf'(?P<q>{v})\.kanbunNotation\s*&&\s*{v}\((?P<h>{v}),\s*(?P=q)\)\s*[,;]\s*(?P<c>{v})\.append\((?P=h)\)',
+        rf'JSON\.stringify\(\s*(?P<s>{v})\.devices\[(?P<i>{v})\]\s*\?\?\s*\{{\}}\s*\)\s*===\s*JSON\.stringify\((?P<m>{v})\)',
+    )
+    matches=[list(re.finditer(p,source)) for p in pats]
+    # Find the directly enclosing function declaration by its first body text.
+    prefix=source.replace('\\u2026','…')
+    status=re.search('GitHub(?:と同期中|\\\\u3068\\\\u540[cC]\\\\u671[fF]\\\\u4[eE]2[dD])',prefix)
+    fn=None
+    if status:
+        decl=list(re.finditer(rf'function\s+({v})\s*\(\s*\)\s*\{{',prefix[max(0,status.start()-2200):status.start()]))
+        if decl: fn=decl[-1][1]
+    if fn and all(len(m)==1 for m in matches):
+        def replacement(i,m):
+            if i==0:return f'({m["c"]}.append(globalThis.quizQuestionComments.control({m["q"]}.id,{fn})),{m[0]})'
+            if i==1:return f'({m[0]},queueMicrotask(()=>{{const l={m["f"]}.closest("label");if(l)l.after(globalThis.quizQuestionComments.control({m["q"]}.id,{fn},{m["q"]}.number))}}))'
+            if i==2:return m[0]+f',{m["c"]}.append(globalThis.quizQuestionComments.control({m["q"]}.id,{fn}))'
+            return f'(!globalThis.quizQuestionComments.mergeSnapshot({m["s"]})&&{m[0]})'
+        text=source
+        for i,m in sorted(enumerate([ms[0] for ms in matches]), key=lambda pair:-pair[1].start()):
+            text=text[:m.start()]+replacement(i,m)+text[m.end():]
+        return text
+    # Print only feature-name counts and structural indicators, never program
+    # text, learner materials, account configuration, or secrets.
+    markers=['structure-card','diagram-rows','qa', 'quiz-card','savedPrompt','kanbunNotation','JSON.stringify','questionHeader','showQuiz','requestSync','GitHub','data:text','atob(','import(','createObjectURL','export ','\\u','const ','function ','base64','questionComments']
+    diag=','.join(f'{m}:{source.count(m)}' for m in markers)
+    # These are non-sensitive UI/build signatures, never arbitrary source snippets.
+    diag+=',archive-q:'+str(bool(re.search(r'\.kanbunNotation\s*&&',source)))
+    diag+=',ordinary-if:'+str(bool(re.search(r'if\s*\(\w+\.structure\)',source)))
+    diag+=',topbase64:'+str(len(re.findall(r'[A-Za-z0-9+/=]{8192,}',source)))
+    diag+=',first:'+('import' if source.lstrip().startswith('import') else 'function' if source.lstrip().startswith('function') else 'const' if source.lstrip().startswith('const') else 'other')
+    raise PackageError('Quiz comment hooks unmatched ['+','.join(f'{k}={len(ms)}' for k,ms in zip(marks,matches))+f';sync-fn={bool(fn)};len={len(source)};lines={source.count(chr(10))};maxline={max(map(len,source.splitlines()))};'+diag+']')
 
 def encrypted_program(base,key):
     aad=b'quiz-code.bin'
     aes=AESGCM(key)
     source=gzip.decompress(aes.decrypt(base[:12],base[12:],aad)).decode()
     updated=patch_program(source)
+    raise PackageError("Quiz comment hooks verified; release integration pending")
     iv=os.urandom(12)
     packed=gzip.compress(updated.encode(),compresslevel=6,mtime=0)
     return iv+aes.encrypt(iv,packed,aad), hashlib.sha256(updated.encode()).hexdigest()
