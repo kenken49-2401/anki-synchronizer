@@ -1,5 +1,8 @@
 import { requireAccess, showApp } from "./atlas-access.mjs";
 
+import { organizePublicCenter } from "./quiz-public-center.mjs";
+
+import {examCredits, mountImport} from "./quiz-exam-credit.mjs";
 import * as quizQuestionComments from "./quiz-comments.mjs";
 
 const mediaRoot = "https://raw.githubusercontent.com/kenken49-2401/anki-synchronizer/8f275c4567915bcd63d1e149e3bf3c2605506dc6/";
@@ -180,7 +183,7 @@ function assetReader(key, {banks, media}, masterKey) {
     async fetch(path) {
       const name = pathOf(path);
       if (Object.hasOwn(banks, name)) {
-        const data = banks[name];
+        const data = name === "public-studies.json" ? organizePublicCenter(banks[name]) : banks[name];
         if (name.startsWith("politics-economics-choice-")) addTeachingContext(name, data);
         // Preserve the original fetch contract without serializing the bank again.
         return {ok: true, json: async () => data};
@@ -241,7 +244,15 @@ async function start() {
     unpack(key, "quiz-bank.bin", bank).then(response => response.json()),
   ]);
   // Bind after access succeeds and before starting the comment-enabled exercise screens.
-  globalThis.quizQuestionComments = quizQuestionComments;
+  let local; try { local=window.localStorage; } catch {}
+  const credits=examCredits(data.banks["english-tw26-exercises.json"],local);
+  globalThis.quizExamCredit=credits;
+  globalThis.quizQuestionComments={...quizQuestionComments,mergeSnapshot(snapshot){
+    const comments=quizQuestionComments.mergeSnapshot(snapshot);
+    const exam=credits.merge(snapshot);
+    return comments || exam;
+  }};
+  mountImport(credits,document.getElementById("app"));
   const {installSyncHelp} = await import("./quiz-sync-help.mjs");
   installSyncHelp(document.getElementById("app"),masterKey);
   app.start(assetReader(key, data, masterKey));

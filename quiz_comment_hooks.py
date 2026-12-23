@@ -7,7 +7,8 @@ import os
 import re
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pages_crypto import PackageError
-from quiz_english_restore import restore
+from quiz_english_restore import restore, archive_public
+from quiz_exam_credit import patch_exam_credit
 
 HOOK_VERSION = 'quiz-comments-1'
 # Identifiers are intentionally matched rather than using question prose or positions.
@@ -69,7 +70,7 @@ def encrypted_program(base,key):
     aes=AESGCM(key)
     source=gzip.decompress(aes.decrypt(base[:12],base[12:],aad)).decode()
     try:
-        restored=restore(source)
+        restored=patch_exam_credit(archive_public(restore(source)))
     except ValueError as exc:
         raise PackageError(str(exc)) from None
     updated=patch_program(restored)

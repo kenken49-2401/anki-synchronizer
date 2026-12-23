@@ -593,3 +593,9 @@ button.mol-atom { width: 44px; height: 44px; background: var(--white); border: 1
 .quiz-personal-comment summary { cursor:pointer; color:inherit; padding:.45rem .35rem; }
 .quiz-personal-comment textarea { display:block; box-sizing:border-box; width:100%; min-height:3.7rem; margin:.3rem 0; font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:.5rem; padding:.5rem; resize:vertical; }
 .quiz-personal-comment small { margin-inline-start:.5rem; }
+
+/* Keep printed directions, numbered lines and choices distinct after grading. */
+.quiz-card:has([data-test-zemi]) .explanation :is(p, dd) {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

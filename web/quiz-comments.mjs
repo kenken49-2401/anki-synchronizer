@@ -46,6 +46,7 @@ export function control(id, sync, label='コメント') {
   if (typeof label==='number') label='問題 '+label+'のコメント';
   const node = document.createElement('details');
   node.className='quiz-personal-comment';
+  if (/^tw26-\d+-\d+[ab]-/.test(id)) node.dataset.testZemi='true';
   const toggle=document.createElement('summary'), field=document.createElement('textarea');
   const status=document.createElement('small'), save=document.createElement('button');
   status.setAttribute('role','status'); save.type='button'; save.className='secondary'; save.textContent='保存';

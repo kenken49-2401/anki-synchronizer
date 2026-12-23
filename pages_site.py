@@ -32,8 +32,8 @@ PACKAGE_NAME = "snapshot.enc.json"
 STARTUP_NAME = "snapshot-startup.enc.json"
 ACCESS_NAME = "atlas-access.enc.json"
 # Include the Anki quiz deck picker in UI-only builds as well as refresh builds.
-ASSETS = {"quiz.html", "quiz-loader.mjs", "quiz.css", "quiz-theme.js", "seikei-material-tables.css",
-          "quiz-code.bin", "quiz-bank.bin", "quiz-comments.mjs", "atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
+ASSETS = {"quiz-public-center.mjs", "quiz.html", "quiz-loader.mjs", "quiz.css", "quiz-theme.js", "seikei-material-tables.css",
+          "quiz-code.bin", "quiz-bank.bin", "quiz-comments.mjs", "quiz-exam-credit.mjs", "atlas-access.mjs", "atlas-access.css", "study-entry.mjs", "study-chem-analysis.mjs", "study-atlas.html", "study-cloud-ui.mjs", "study-github-storage.mjs", "index.html", "app.js", "styles.css", "stats.mjs", "vault.mjs", "tags.mjs", "tag-queue.mjs", "updates.mjs",
           "anki-startup.mjs", "device-session.mjs", "anki-insights.mjs", "anki-insights.css",
           "note-edits.mjs", "note-editor.mjs", "review-auto.mjs", "shared-review-overlay.mjs", "card-media.mjs",
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
@@ -223,7 +223,7 @@ def build_site(snapshot: dict, password: str, output: Path, *, seed_output: Path
         _atomic_write(seed_output, package)
 
 
-def access_payload(password: str, *, chemistry_updates: list | None = None) -> dict:
+def access_payload(password: str, *, chemistry_updates: list | None = None, public_updates: list | None = None, english_originals: list | None = None, public_split: list | None = None) -> dict:
     """Unwrap the publishing key only inside the existing trusted Pages build."""
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
@@ -266,6 +266,20 @@ def access_payload(password: str, *, chemistry_updates: list | None = None) -> d
         from quiz_explanation_updates import unseal_chemistry_sections
         chemistry_updates.extend(unseal_chemistry_sections(
             (ROOT / "quiz-chemistry-supplement.enc.json").read_bytes(), private))
+    if public_updates is not None:
+        from quiz_explanation_updates import unseal_sections
+        public_updates.extend(unseal_sections(
+            (ROOT / "quiz-public-center-supplement.enc.json").read_bytes(), private,
+            b"quiz-public-center-supplement-v1"))
+    if english_originals is not None:
+        from quiz_explanation_updates import unseal_sections
+        english_originals.extend(unseal_sections(
+            (ROOT / "quiz-english-originals.enc.json").read_bytes(), private,
+            b"quiz-english-originals-v1"))
+    if public_split is not None:
+        from quiz_explanation_updates import unseal_sections
+        public_split.extend(unseal_sections((ROOT / "quiz-public-split.enc.json").read_bytes(), private,
+                                            b"quiz-public-split-v1"))
     access["quiz"] = base64.b64encode(key).decode("ascii")
     if "program" in envelope:
         access["program"] = base64.b64encode(program).decode("ascii")
@@ -292,23 +306,44 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
     # Verify a remembered key without fetching the Anki collection on other pages.
     chemistry_updates = []
     supplement = ROOT / "quiz-chemistry-supplement.enc.json"
-    payload = (access_payload(password, chemistry_updates=chemistry_updates)
-               if supplement.is_file() else access_payload(password))
+    public_updates = []
+    public_supplement = ROOT / "quiz-public-center-supplement.enc.json"
+    kwargs = {}
+    if supplement.is_file():
+        kwargs["chemistry_updates"] = chemistry_updates
+    if public_supplement.is_file():
+        kwargs["public_updates"] = public_updates
+    english_originals = []
+    english_supplement = ROOT / "quiz-english-originals.enc.json"
+    if english_supplement.is_file():
+        kwargs["english_originals"] = english_originals
+    public_split = []
+    public_split_file = ROOT / "quiz-public-split.enc.json"
+    if public_split_file.is_file():
+        kwargs["public_split"] = public_split
+    payload = access_payload(password, **kwargs)
     if require_quiz and "quiz" not in payload:
         raise PackageError("The quiz could not be unlocked for publication.")
     access = encrypt(payload, password)
     _atomic_write(output / ACCESS_NAME, json.dumps(access, separators=(",", ":")).encode())
     bank_override = None
     editorial = ROOT / "quiz-explanation-updates.json"
-    if (editorial.is_file() or chemistry_updates) and "quiz" in payload:
+    if (editorial.is_file() or chemistry_updates or public_updates or english_originals or public_split) and "quiz" in payload:
         from quiz_explanation_updates import BANK_NAME, patch_encrypted_bank
         base = (ROOT / "web" / BANK_NAME).read_bytes()
         specification = editorial.read_bytes() if editorial.is_file() else b"[]"
-        version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest()).hexdigest()
+        if english_originals:
+            from quiz_english_originals import add_originals_to_specification
+            specification = add_originals_to_specification(specification, english_originals)
+        version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest() + b"english-class-decks-v1").hexdigest()
         if chemistry_updates:
             version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(supplement.read_bytes()).digest()).hexdigest()
+        if public_updates:
+            version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(public_supplement.read_bytes()).digest()).hexdigest()
+        if public_split:
+            version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(public_split_file.read_bytes()).digest()).hexdigest()
         bank_override = (patch_encrypted_bank(base, base64.b64decode(payload["quiz"], validate=True),
-                                              specification, chemistry_updates), version)
+                                              specification, chemistry_updates, public_updates, public_split), version)
     program_override = None
     if (ROOT / "quiz_comment_hooks.py").is_file() and "quiz" in payload:
         from quiz_comment_hooks import encrypted_program

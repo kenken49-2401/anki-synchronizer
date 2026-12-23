@@ -26,3 +26,18 @@ def restore(source: str)->str:
     if len(_POST.findall(result))!=1:
         raise ValueError('English archive verification failed')
     return result
+
+
+_PUBLIC_ARCHIVE = _string("センター現代社会（年度別・保管）")
+_PUBLIC_POST = re.compile(r"""(?:'public-studies'|"public-studies")\s*:\s*new\s+Set\s*\(\s*\[\s*"""+_PUBLIC_ARCHIVE+_CLOSE)
+
+def archive_public(source: str) -> str:
+    """Keep legacy annual Center sets out of normal practice without removing IDs."""
+    if len(_PUBLIC_POST.findall(source)) == 1:
+        return source
+    if len(_POST.findall(source)) != 1 or len(_PUBLIC_POST.findall(source)) != 0:
+        raise ValueError("Public archive allowlist mismatch")
+    result = _POST.sub(lambda m: m[0]+', "public-studies":new Set(["センター現代社会（年度別・保管）"])', source, count=1)
+    if len(_PUBLIC_POST.findall(result)) != 1:
+        raise ValueError("Public archive validation failed")
+    return result
