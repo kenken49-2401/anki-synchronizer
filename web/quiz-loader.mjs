@@ -24,6 +24,27 @@ async function unpack(key, name, ciphertext) {
   return new Response(blob.stream().pipeThrough(new DecompressionStream("gzip")));
 }
 
+
+// Enrich the feedback only on the two source banks after the normal sign-in.
+// Changing neither the prompts nor the answers keeps variant and attempt keys stable.
+function addPeaceTreatyContext(name, bank) {
+  const stem = "s-center-seikei-";
+  const affected = ["2014-follow-q31-tf-1", "2012-main-q32-tf-1",
+    "2018-follow-q20-tf-4", "2013-follow-q32-tf-1"].map(s => stem + s);
+  const context = "用語の背景：ウェストファリア条約は、1648年にヨーロッパの三十年戦争を終わらせた一連の講和条約。神聖ローマ帝国内では、宗派の対立を武力で決着させるのでなく、異なる宗派の共存と諸侯の権限を条約で認めた。ヨーロッパで主権国家が並び立つ秩序の節目とされるのはそのためで、世界各地の国がこの条約に参加したわけではない。";
+  function extend(q) {
+    if (typeof q?.explanation === "string" && !q.explanation.includes(context))
+      q.explanation += "\n\n" + context;
+  }
+  if (name === "politics-economics-choice-practice.json") {
+    for (const section of bank?.sections ?? []) {
+      for (const q of section.questions ?? []) if (affected.includes(q.id)) extend(q);
+    }
+  } else if (name === "politics-economics-choice-variants.json") {
+    for (const id of affected) extend(bank?.variants?.[id]);
+  }
+}
+
 function assetReader(key, {banks, media}, masterKey) {
   const loading = new Map();
   function load(name) {
@@ -134,6 +155,7 @@ function assetReader(key, {banks, media}, masterKey) {
       const name = pathOf(path);
       if (Object.hasOwn(banks, name)) {
         const data = banks[name];
+        if (name.startsWith("politics-economics-choice-")) addPeaceTreatyContext(name, data);
         // Preserve the original fetch contract without serializing the bank again.
         return {ok: true, json: async () => data};
       }
