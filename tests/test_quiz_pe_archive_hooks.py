@@ -52,5 +52,5 @@ def test_source_patch(source):
     subprocess.run(['node','--check','--input-type=module'],input=result,text=True,check=True)
 
 def test_missing_anchor_fails_closed():
-    with pytest.raises(ValueError,match='verified snapshot'):
-        patch_pe_archive(READABLE.replace('cacheHistory(received)','cacheHistory(other)'))
+    with pytest.raises(ValueError,match='verified completion'):
+        patch_pe_archive(READABLE.replace('GitHubに同期しました。','unknown'))

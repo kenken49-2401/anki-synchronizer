@@ -249,6 +249,7 @@ async function start() {
   const credits=examCredits(data.banks["english-tw26-exercises.json"],local);
   globalThis.quizExamCredit=credits;
   globalThis.quizQuestionComments={...quizQuestionComments,mergeSnapshot(snapshot){
+    globalThis.quizPeArchive?.observe(snapshot);
     const comments=quizQuestionComments.mergeSnapshot(snapshot);
     const exam=credits.merge(snapshot);
     return comments || exam;

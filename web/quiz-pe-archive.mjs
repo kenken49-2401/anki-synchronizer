@@ -35,7 +35,7 @@ async function roundWrongs(){
  try{for(const item of c.value.items){if((item.outcome===false||item.review)&&item.question?.id)for(const id of keys(item.question))result.add(id)}c.continue()}catch(e){bad(e)}}})}finally{db.close()}
 }
 export function createPeArchive({storage,rounds=roundWrongs,online=()=>navigator.onLine}={}){
- let bound,gen=0,last='',latest=null,wrongs=null;
+ let bound,gen=0,last='',latest=null,wrongs=null,observed=null;
  function refresh(){if(!bound)return;const {p,t,a,arch,onChanged,ps,ts,as}=bound;
  let hidden=new Set();try{if(latest&&wrongs&&online()){
   const blocked=blockedIds(latest,storage??globalThis.localStorage,wrongs);
@@ -50,8 +50,8 @@ export function createPeArchive({storage,rounds=roundWrongs,online=()=>navigator
  a.set(subject,[...as,...moved]);bound.hidden=hidden;last=sig;onChanged?.();
  }
  function bind(p,t,a,arch,onChanged){bound={p,t,a,arch,onChanged,ps:p.get(subject)??[],ts:t.get(subject),as:a.get(subject)??[],originalIds:new Set(arch),hidden:new Set()};last='';refresh()}
- async function sync(snapshot){const n=++gen;latest=null;wrongs=null;
+ async function sync(snapshot=observed){observed=null;const n=++gen;latest=null;wrongs=null;
  if(!snapshot){refresh();return}try{const ids=await rounds();if(n!==gen)return;latest=snapshot;wrongs=ids}catch{}refresh()}
  if(typeof window!=='undefined'){window.addEventListener('offline',()=>sync(null));document.addEventListener('practice-round-sync',e=>{if(latest&&e.detail?.listChanged)void sync(latest)});window.addEventListener('storage',e=>{if(!e.key||e.key.startsWith(prefix))sync(null)})}
- return {bind,sync,refresh};
+ return {bind,sync,refresh,observe(snapshot){observed=snapshot}};
 }
