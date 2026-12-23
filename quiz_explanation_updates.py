@@ -169,6 +169,148 @@ def reorganize_english_class_decks(bank: dict) -> None:
             raise PackageError("English class inventory changed")
 
 
+
+ENGLISH_TRANSLATION_ARCHIVE = "テストゼミ・総合演習（アーカイブ）"
+ENGLISH_GENERAL_ARCHIVE_IDS = frozenset((
+    "tw26-10-2a-enjp-1",
+    "tw26-10-2a-enjp-2",
+    "tw26-10-2a-enjp-3",
+    "tw26-10-3a-enjp-1",
+    "tw26-10-3a-enjp-2",
+    "tw26-10-3a-enjp-3",
+    "tw26-11-2a-briefread-1",
+    "tw26-11-2a-briefread-2",
+    "tw26-11-2a-briefread-3",
+    "tw26-11-2a-briefread-4",
+    "tw26-11-2a-enjp-1",
+    "tw26-11-2a-enjp-2",
+    "tw26-11-2a-enjp-3",
+    "tw26-11-2b-free-1",
+    "tw26-11-2b-free-2",
+    "tw26-11-2b-honesty-1",
+    "tw26-11-3a-briefread-1",
+    "tw26-11-3a-briefread-2",
+    "tw26-11-3a-briefread-3",
+    "tw26-11-3a-briefread-4",
+    "tw26-11-3a-briefread-5",
+    "tw26-11-3a-enjp-1",
+    "tw26-11-3a-enjp-2",
+    "tw26-11-3a-enjp-3",
+    "tw26-11-3b-free-1",
+    "tw26-12-2a-briefread-1",
+    "tw26-12-2a-briefread-2",
+    "tw26-12-2a-briefread-3",
+    "tw26-12-2a-enjp-1",
+    "tw26-12-2a-enjp-2",
+    "tw26-12-2a-enjp-3",
+    "tw26-12-2b-ebook-1",
+    "tw26-12-2b-work01-1",
+    "tw26-12-2b-work02-1",
+    "tw26-12-2b-work03-1",
+    "tw26-12-3a-briefread-1",
+    "tw26-12-3a-briefread-2",
+    "tw26-12-3a-enjp-1",
+    "tw26-12-3a-enjp-2",
+    "tw26-12-3a-enjp-3",
+    "tw26-12-3b-translation-1",
+    "tw26-9-2a-enjp-1",
+    "tw26-9-2a-enjp-2",
+    "tw26-9-2a-enjp-3",
+    "tw26-9-2b-free-1",
+    "tw26-9-2b-translation-1",
+    "tw26-9-3a-enjp-1",
+    "tw26-9-3a-enjp-2",
+    "tw26-9-3b-free-1",
+    "tw26-9-3b-trip-1",
+))
+
+
+
+ENGLISH_GRAMMAR_COLLECTION = "英文法・誤り訂正"
+ENGLISH_HANDOUT_GRAMMAR_IDS = frozenset(f"tw26-grammar09-correct-{i}" for i in range(1, 30))
+SEMINAR_GROUPS = {
+    "vocab": {
+        "9-2a": ["1a"], "9-3a": ["1a","1b"], "10-2a": ["1a","1b"],
+        "10-3a": ["1a","1b"], "11-2a": ["1a","1b"], "11-3a": ["poly","1b"],
+        "12-2a": ["1a"], "12-3a": ["1a"], "11-2b": ["2a:2,5"],
+        "12-2b": ["2a:2"], "12-3b": ["1b"],
+    },
+    "pronunciation": {
+        "9-2a": ["1b"], "9-2b": ["sounds","stressvowel","firststress"],
+        "9-3b": ["accent","phones"], "11-2b": ["4b","phones"], "11-3b": ["4a","4b"],
+        "12-2b": ["phones","accent"], "12-3b": ["phones","accent"],
+    },
+    "writing": {
+        "9-2b": ["1a","1b"], "9-3b": ["1a","1b"], "11-2b": ["1a","interview"],
+        "11-3b": ["1a","translation"], "12-2b": ["1a","2a:1,3,4"], "12-3b": ["1a","1c"],
+    },
+    "correction": {
+        "9-2b": ["2acorrection","2bgrammar"], "9-3b": ["2adelete"],
+        "11-2b": ["2a:1,3,4"], "11-3b": ["2a"], "12-3b": ["2a"],
+    },
+    "synonyms": {"9-2a": ["4syn"], "9-3a": ["3syn"]},
+    "definition": {"11-2b": ["1bdef"], "11-3b": ["1bdef"], "12-2b": ["1bdef"]},
+    "ordering": {"9-3a": ["4order"], **{r: ["2b"] for r in ("9-3b","11-2b","11-3b","12-2b","12-3b")}},
+}
+ENGLISH_COLLECTION_NAMES = {
+    "vocab": "テストゼミ・語彙・語法",
+    "writing": "テストゼミ・条件英作文",
+    "correction": ENGLISH_GRAMMAR_COLLECTION,
+    "synonyms": "テストゼミ・同義語・言い換え",
+    "ordering": "テストゼミ・語順整序",
+    "pronunciation": ENGLISH_TRANSLATION_ARCHIVE,
+    "definition": ENGLISH_TRANSLATION_ARCHIVE,
+    "general": ENGLISH_TRANSLATION_ARCHIVE,
+}
+ENGLISH_GROUP_TOTALS = {"vocab":146,"writing":52,"correction":32,"synonyms":14,"ordering":26,
+                        "pronunciation":128,"definition":9,"general":50}
+
+
+def classify_english_seminar(qid: str) -> str:
+    m = re.fullmatch(r"tw26-(\d+-\d+[ab])-([a-z0-9]+)-(\d+)", qid)
+    if not m:
+        raise PackageError("Unrecognized English seminar question")
+    round_id, group, number = m.groups()
+    matches = ["general"] if qid in ENGLISH_GENERAL_ARCHIVE_IDS else []
+    for kind, rounds in SEMINAR_GROUPS.items():
+        for spec in rounds.get(round_id, ()):
+            base, sep, nums = spec.partition(":")
+            if base == group and (not sep or number in nums.split(",")):
+                matches.append(kind)
+    if len(matches) != 1:
+        raise PackageError("Ambiguous or unclassified English seminar question")
+    return matches[0]
+
+
+def organize_english_knowledge_practice(bank: dict) -> None:
+    """Split by tested knowledge/answer format, preserving round and question IDs."""
+    english = bank["banks"].get("english-tw26-exercises.json")
+    if english is None:
+        return
+    sections, totals = [], {k:0 for k in ENGLISH_GROUP_TOTALS}
+    for section in english["sections"]:
+        if section["collection"] == "授業プリント":
+            if {q["id"] for q in section["questions"]} != ENGLISH_HANDOUT_GRAMMAR_IDS:
+                raise PackageError("Unexpected English grammar handout questions")
+            sections.append({**section, "collection": ENGLISH_GRAMMAR_COLLECTION})
+        elif section["collection"] == "テストゼミ":
+            groups = {}
+            for q in section["questions"]:
+                kind = classify_english_seminar(q["id"])
+                totals[kind] += 1
+                groups.setdefault(ENGLISH_TRANSLATION_ARCHIVE if q.get("englishOriginalArchive") else ENGLISH_COLLECTION_NAMES[kind], []).append(q)
+            for i, (collection, questions) in enumerate(groups.items()):
+                sections.append({**section, "id": section["id"] if i == 0 else section["id"]+f"-format-{i}",
+                                 "collection": collection, "questions": questions})
+        else:
+            sections.append(section)
+    if totals != ENGLISH_GROUP_TOTALS:
+        raise PackageError("English knowledge exercise inventory changed")
+    if len({s["id"] for s in sections}) != len(sections):
+        raise PackageError("Duplicate English section ID")
+    english["sections"] = sections
+
+
 def append_public_split_sections(bank: dict, sections: list) -> None:
     """Add independent source-grounded options, leaving original annual IDs intact."""
     existing = bank["banks"]["public-studies.json"]["sections"]
@@ -199,13 +341,16 @@ def append_public_split_sections(bank: dict, sections: list) -> None:
 
 
 def patch_encrypted_bank(ciphertext: bytes, key: bytes, specification: bytes,
-                         chemistry_sections: list | None = None, public_sections: list | None = None, public_split_sections: list | None = None) -> bytes:
+                         chemistry_sections: list | None = None, public_sections: list | None = None, public_split_sections: list | None = None, english_paper: list | None = None) -> bytes:
     aead = AESGCM(key)
     aad = BANK_NAME.encode()
     try:
         bank = json.loads(gzip.decompress(aead.decrypt(ciphertext[:12], ciphertext[12:], aad)))
         apply_explanation_updates(bank, json.loads(specification))
         reorganize_english_class_decks(bank)
+        from quiz_english_paper import update_originals
+        update_originals(bank, english_paper)
+        organize_english_knowledge_practice(bank)
         if chemistry_sections:
             append_chemistry_sections(bank, chemistry_sections)
         if public_sections:

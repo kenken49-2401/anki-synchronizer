@@ -41,3 +41,19 @@ def archive_public(source: str) -> str:
     if len(_PUBLIC_POST.findall(result)) != 1:
         raise ValueError("Public archive validation failed")
     return result
+
+
+_TRANSLATION_ARCHIVE = _string("テストゼミ・総合演習（アーカイブ）")
+_TRANSLATION_POST = re.compile(_KEY+_OLD+r"\s*,\s*"+_TRANSLATION_ARCHIVE+_CLOSE)
+
+def archive_english_translation(source: str) -> str:
+    """Add the translation-only collection to the English archive filter."""
+    if len(_TRANSLATION_POST.findall(source)) == 1:
+        return source
+    if len(_POST.findall(source)) != 1:
+        raise ValueError("English translation archive allowlist mismatch")
+    target = re.compile("("+_KEY+_OLD+r")(?="+_CLOSE+")")
+    result = target.sub(r'\1, "テストゼミ・総合演習（アーカイブ）"', source, count=1)
+    if len(_TRANSLATION_POST.findall(result)) != 1:
+        raise ValueError("English translation archive validation failed")
+    return result

@@ -77,6 +77,13 @@ function addTeachingContext(name, bank) {
 
 function assetReader(key, {banks, media}, masterKey) {
   const loading = new Map();
+  const englishFigureName="question-diagrams/en-seminar-9-3b-1c.svg";
+  const fig=(banks?.["english-tw26-exercises.json"]?.sections??[]).flatMap(s=>s.questions??[]).find(q=>q.id==="tw26-9-3b-free-1")?.originalFigurePng;
+  const bindEnglishFigure=(node,path,attr)=>{
+    if(!fig||!String(path).endsWith(englishFigureName))return false;
+    node[attr]="data:image/png;base64,"+fig;
+    return true;
+  };
   function load(name) {
     if (!Object.hasOwn(media, name)) throw new Error("教材が見つかりません。");
     if (!loading.has(name)) {
@@ -192,8 +199,8 @@ function assetReader(key, {banks, media}, masterKey) {
       if (Object.hasOwn(media, name)) return (await load(name)).clone();
       return new Response(null, {status: 404});
     },
-    image: (node, path) => bind(node, path, "src"),
-    link: (node, path) => bind(node, path, "href"),
+    image: (node, path) => bindEnglishFigure(node,path,"src") || bind(node, path, "src"),
+    link: (node, path) => bindEnglishFigure(node,path,"href") || bind(node, path, "href"),
     async loadAnki() {
       const { mountIntegratedAnki } = await import("./quiz-integration.mjs");
       return { mountIntegratedAnki: (root, mode, signal) => mountIntegratedAnki(root, mode, signal, masterKey) };
