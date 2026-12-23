@@ -1,6 +1,7 @@
 """Apply editorial updates inside the normal authenticated Pages build."""
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
 import json
@@ -55,12 +56,66 @@ def apply_explanation_updates(bank_package: dict, updates: list[dict]) -> None:
         target[key] = after
 
 
-def patch_encrypted_bank(ciphertext: bytes, key: bytes, specification: bytes) -> bytes:
+def unseal_chemistry_sections(data: bytes, private_key) -> list:
+    """Only the authenticated build may read a source supplement."""
+    import io
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    try:
+        if len(data) > 2_000_000:
+            raise ValueError
+        envelope = json.loads(data)
+        wrapped = base64.b64decode(envelope["wrapped"], validate=True)
+        key = private_key.decrypt(wrapped, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
+                                                        algorithm=hashes.SHA256(), label=None))
+        blob = base64.b64decode(envelope["ciphertext"], validate=True)
+        packed = AESGCM(key).decrypt(blob[:12], blob[12:], b"quiz-chemistry-supplement-v1")
+        with gzip.GzipFile(fileobj=io.BytesIO(packed)) as reader:
+            clear = reader.read(4_000_001)
+        if len(clear) > 4_000_000:
+            raise ValueError
+        sections = json.loads(clear)["sections"]
+        if not isinstance(sections, list) or not sections:
+            raise ValueError
+        return sections
+    except Exception:
+        raise PackageError("Protected chemistry supplement failed validation.") from None
+
+
+def append_chemistry_sections(bank: dict, sections: list) -> None:
+    """Never replace existing IDs or alter answer history."""
+    existing = bank["banks"]["chemistry.json"]["sections"]
+    by_id = {s["id"]: s for s in existing}
+    used = {q["id"] for s in existing for q in s["questions"]}
+    for section in sections:
+        sid = section["id"]
+        if not re.fullmatch(r"s-chem-261223-[a-z0-9-]+", sid):
+            raise PackageError("Unexpected chemistry section ID.")
+        if sid in by_id:
+            if by_id[sid] == section:
+                continue
+            raise PackageError("Chemistry section ID conflict.")
+        for q in section["questions"]:
+            if (not q["id"].startswith(sid + "-q") or q["id"] in used
+                    or q["kind"] != "true-false" or q["choices"] != ["正しい", "誤り"]
+                    or type(q["answer"]) is not int or q["answer"] not in (0, 1)
+                    or not q["prompt"].strip() or not q["explanation"].strip()):
+                raise PackageError("Invalid chemistry question or duplicate ID.")
+            used.add(q["id"])
+        existing.append(section)
+        by_id[sid] = section
+
+
+def patch_encrypted_bank(ciphertext: bytes, key: bytes, specification: bytes,
+                         chemistry_sections: list | None = None) -> bytes:
     aead = AESGCM(key)
     aad = BANK_NAME.encode()
     try:
         bank = json.loads(gzip.decompress(aead.decrypt(ciphertext[:12], ciphertext[12:], aad)))
         apply_explanation_updates(bank, json.loads(specification))
+        if chemistry_sections:
+            append_chemistry_sections(bank, chemistry_sections)
         packed = gzip.compress(json.dumps(bank, ensure_ascii=False, allow_nan=False,
                                           separators=(",", ":")).encode(), compresslevel=6, mtime=0)
         nonce = secrets.token_bytes(12)

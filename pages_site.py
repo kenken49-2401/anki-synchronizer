@@ -222,7 +222,7 @@ def build_site(snapshot: dict, password: str, output: Path, *, seed_output: Path
         _atomic_write(seed_output, package)
 
 
-def access_payload(password: str) -> dict:
+def access_payload(password: str, *, chemistry_updates: list | None = None) -> dict:
     """Unwrap the publishing key only inside the existing trusted Pages build."""
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
@@ -261,6 +261,10 @@ def access_payload(password: str) -> dict:
                 raise ValueError
     except Exception:
         raise PackageError("Quiz bundle does not match the publishing key.") from None
+    if chemistry_updates is not None:
+        from quiz_explanation_updates import unseal_chemistry_sections
+        chemistry_updates.extend(unseal_chemistry_sections(
+            (ROOT / "quiz-chemistry-supplement.enc.json").read_bytes(), private))
     access["quiz"] = base64.b64encode(key).decode("ascii")
     if "program" in envelope:
         access["program"] = base64.b64encode(program).decode("ascii")
@@ -285,19 +289,25 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
         startup.unlink(missing_ok=True)
     _atomic_write(output / PACKAGE_NAME, package)
     # Verify a remembered key without fetching the Anki collection on other pages.
-    payload = access_payload(password)
+    chemistry_updates = []
+    supplement = ROOT / "quiz-chemistry-supplement.enc.json"
+    payload = (access_payload(password, chemistry_updates=chemistry_updates)
+               if supplement.is_file() else access_payload(password))
     if require_quiz and "quiz" not in payload:
         raise PackageError("The quiz could not be unlocked for publication.")
     access = encrypt(payload, password)
     _atomic_write(output / ACCESS_NAME, json.dumps(access, separators=(",", ":")).encode())
     bank_override = None
     editorial = ROOT / "quiz-explanation-updates.json"
-    if editorial.is_file() and "quiz" in payload:
+    if (editorial.is_file() or chemistry_updates) and "quiz" in payload:
         from quiz_explanation_updates import BANK_NAME, patch_encrypted_bank
         base = (ROOT / "web" / BANK_NAME).read_bytes()
-        specification = editorial.read_bytes()
+        specification = editorial.read_bytes() if editorial.is_file() else b"[]"
         version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest()).hexdigest()
-        bank_override = (patch_encrypted_bank(base, base64.b64decode(payload["quiz"], validate=True), specification), version)
+        if chemistry_updates:
+            version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(supplement.read_bytes()).digest()).hexdigest()
+        bank_override = (patch_encrypted_bank(base, base64.b64decode(payload["quiz"], validate=True),
+                                              specification, chemistry_updates), version)
     program_override = None
     if (ROOT / "quiz_comment_hooks.py").is_file() and "quiz" in payload:
         from quiz_comment_hooks import encrypted_program
