@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pages_crypto import PackageError
 from quiz_english_restore import restore, archive_public
 from quiz_exam_credit import patch_exam_credit
+from quiz_pe_archive_hooks import patch_pe_archive
 
 HOOK_VERSION = 'quiz-comments-1'
 # Identifiers are intentionally matched rather than using question prose or positions.
@@ -74,6 +75,11 @@ def encrypted_program(base,key):
     except ValueError as exc:
         raise PackageError(str(exc)) from None
     updated=patch_program(restored)
+    # A new archive anchor mismatch must never roll back existing quiz fixes.
+    try:
+        updated=patch_pe_archive(updated)
+    except ValueError as exc:
+        print("::warning::" + str(exc) + "; all politics questions retained.")
     # Refuse syntax-invalid rewritten JavaScript before encrypting or publishing.
     # The only subprocess receives program text on stdin, never keys or environment;
     # syntax error output may contain a line of source, so discard both streams.

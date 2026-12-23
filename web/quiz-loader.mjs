@@ -1,5 +1,6 @@
 import { requireAccess, showApp } from "./atlas-access.mjs";
 
+import {createPeArchive} from "./quiz-pe-archive.mjs";
 import { organizePublicCenter } from "./quiz-public-center.mjs";
 
 import {examCredits, mountImport} from "./quiz-exam-credit.mjs";
@@ -255,6 +256,7 @@ async function start() {
   mountImport(credits,document.getElementById("app"));
   const {installSyncHelp} = await import("./quiz-sync-help.mjs");
   installSyncHelp(document.getElementById("app"),masterKey);
+  globalThis.quizPeArchive=createPeArchive();
   app.start(assetReader(key, data, masterKey));
 }
 
