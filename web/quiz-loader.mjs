@@ -242,6 +242,8 @@ async function start() {
   ]);
   // Bind after access succeeds and before starting the comment-enabled exercise screens.
   globalThis.quizQuestionComments = quizQuestionComments;
+  const {installSyncHelp} = await import("./quiz-sync-help.mjs");
+  installSyncHelp(document.getElementById("app"),masterKey);
   app.start(assetReader(key, data, masterKey));
 }
 
