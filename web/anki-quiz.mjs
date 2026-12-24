@@ -1,3 +1,4 @@
+import { limitSeconds, countdown } from "./quiz-time-limits.mjs";
 import { configureQuizCloud, quizCloudSettings, syncAtlasHistory } from "./anki-history-cloud.mjs?v=3";
 import { combineReviewMarks, needsPracticeReview, makePracticeClock, aggregatePracticeDays } from "./anki-practice-tools.mjs?v=1";
 import { dayKey, deckTree, filterCards } from "./stats.mjs";
@@ -617,7 +618,9 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   function updateTimer() {
     if (!timerText?.isConnected) return;
     const totalMs = standardAnswer ? roundClock.value() : elapsed;
-    const label = "解答時間 " + Math.floor(totalMs / 1000) + "秒";
+    const remaining = document.body.hasAttribute("data-quiz") && standardAnswer && selected && reviewIndex === null
+      ? countdown(limitSeconds(selected.card), practiceClock.value()) + "　" : "";
+    const label = remaining + "解答時間 " + Math.floor(totalMs / 1000) + "秒";
     if (timerText.textContent !== label) timerText.textContent = label;
   }
 

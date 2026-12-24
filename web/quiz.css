@@ -66,6 +66,9 @@ nav a[aria-current] { background: var(--accent-soft); color: var(--accent-dark);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.quiz-timer-bar .shell { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.25em 1em; }
+#quiz-limit { margin-inline-end:auto; }
+#quiz-limit.over-limit { text-decoration:underline; }
 html:has(.quiz-timer-bar:not([hidden])) { scroll-padding-top: 36px; }
 main { padding-block: 32px 52px; }
 h1, h2, p { margin: 0; }

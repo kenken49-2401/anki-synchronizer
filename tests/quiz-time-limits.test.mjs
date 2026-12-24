@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { limitSeconds, countdown, tickLimit } from '../web/quiz-time-limits.mjs';
+test('recall, reading, reconstruction, figures, algebra and booklets receive distinct finite budgets',()=>{
+  const word={id:'vocab-1',kind:'translation',prompt:'subsequent'};
+  const short=limitSeconds(word);
+  assert.ok(short>=8 && short<=12);
+  const qs=[{}, {choices:['1','2','3','4']},{chunks:['a','b','c','d']},{booklet:{id:'math-2020'},answerFields:[{},{}]}, {structure:{}}, {integral:[[200,'image']]}, {diagram:'map'}, {figure:true}, {matching:true,answerFields:[{},{}]}, {prompt:'この値を求めよ'}, {instruction:'条件英作文'}, {kind:'boolean'}, {front:'word'}, {prompt:'word',difficulty:'D'}];
+  assert.ok(qs.every(q=>Number.isFinite(limitSeconds(q)) && limitSeconds(q)>=8));
+  assert.ok(limitSeconds(qs[3])>60 && limitSeconds(qs[2])>short && limitSeconds(qs[5])>90);
+  assert.ok(limitSeconds({kind:'boolean',prompt:'資料を踏まえて判断する。'.repeat(25)})>limitSeconds({kind:'boolean',prompt:'短文'}));
+});
+test('timeout is a display only; revisits use per-position solved time; diagram shares a budget',()=>{
+  const el={classList:{toggle(){}},hidden:true}, s={questions:[{kind:'translation',prompt:'car'}, {kind:'translation',prompt:'dog'}, {diagram:'D'},{diagram:'D'}],position:0,solveTime:new Map([[0,15000]])};
+  globalThis.location={hash:'#quiz'};globalThis.document={getElementById:()=>el};const times=[...s.solveTime];
+  tickLimit(s);assert.match(el.textContent,/時間超過/);s.position=1;tickLimit(s);assert.match(el.textContent,/残り/);
+  s.position=0;tickLimit(s);assert.match(el.textContent,/時間超過/);assert.deepEqual([...s.solveTime],times);
+  s.position=2;tickLimit(s);assert.match(el.textContent,/図のセット：残り 24秒/);globalThis.location.hash='#stats';tickLimit(s);assert.ok(el.hidden);
+  assert.match(countdown(90,89999),/残り 1秒/);assert.match(countdown(90,90000),/時間超過/);
+});

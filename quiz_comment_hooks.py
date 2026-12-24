@@ -67,6 +67,16 @@ def patch_program(source):
     diag+=',first:'+('import' if source.lstrip().startswith('import') else 'function' if source.lstrip().startswith('function') else 'const' if source.lstrip().startswith('const') else 'other')
     raise PackageError('Quiz comment hooks unmatched ['+','.join(f'{k}={len(ms)}' for k,ms in zip(marks,matches))+f';sync-fn={bool(fn)};len={len(source)};lines={source.count(chr(10))};maxline={max(map(len,source.splitlines()))};'+diag+']')
 
+def patch_question_clock(source):
+    # Both source and minified builds retain these session properties. Read the
+    # clock after it charged the previous position, before it arms the next.
+    pat = rf'(?P<s>{IDENT})\.solving\s*=\s*(?={IDENT}\s*&&\s*!\s*(?P=s)\.answers\.has\(\s*(?P=s)\.position\s*\))'
+    output, n = re.subn(pat, r'(globalThis.quizTickLimit?.(\g<s>),\g<s>).solving=', source)
+    if n != 1:
+        raise PackageError(f"Question countdown hook: expected one exercise clock, found {n}")
+    return output
+
+
 def encrypted_program(base,key):
     aad=b'quiz-code.bin'
     aes=AESGCM(key)
@@ -75,7 +85,7 @@ def encrypted_program(base,key):
         restored=patch_english_history(patch_exam_credit(archive_english_translation(archive_public(restore(source)))))
     except ValueError as exc:
         raise PackageError(str(exc)) from None
-    updated=patch_program(restored)
+    updated=patch_question_clock(patch_program(restored))
     # A new archive anchor mismatch must never roll back existing quiz fixes.
     try:
         updated=patch_pe_archive(updated)

@@ -1,3 +1,4 @@
+import { tickLimit } from "./quiz-time-limits.mjs";
 import { requireAccess, showApp } from "./atlas-access.mjs";
 
 import {createPeArchive} from "./quiz-pe-archive.mjs";
@@ -265,6 +266,7 @@ async function start() {
   const {installSyncHelp} = await import("./quiz-sync-help.mjs");
   installSyncHelp(document.getElementById("app"),masterKey);
   globalThis.quizPeArchive=createPeArchive();
+  globalThis.quizTickLimit=tickLimit;
   app.start(assetReader(key, data, masterKey));
 }
 
