@@ -18,3 +18,20 @@ test('timeout is a display only; revisits use per-position solved time; diagram 
   s.position=2;tickLimit(s);assert.match(el.textContent,/図のセット：残り 24秒/);globalThis.location.hash='#stats';tickLimit(s);assert.ok(el.hidden);
   assert.match(countdown(90,89999),/残り 1秒/);assert.match(countdown(90,90000),/時間超過/);
 });
+
+test('consecutive diagram questions share elapsed time across navigation and restored sessions', () => {
+  const el = {classList: {toggle() {}}};
+  globalThis.document = {getElementById: () => el};
+  globalThis.location = {hash: '#quiz'};
+  const questions = [{diagram:'D'}, {diagram:'D'}, {}, {diagram:'D'}];
+  const solveTime = new Map([[0,9000], [3,12000]]);
+  const session = {questions, position:1, solveTime};
+  tickLimit(session);
+  assert.equal(el.textContent, '図のセット：残り 15秒 / 24秒');
+  solveTime.set(1,4000);
+  session.position = 0;
+  tickLimit(session);
+  assert.equal(el.textContent, '図のセット：残り 11秒 / 24秒');
+  tickLimit({...session, questions:structuredClone(questions), position:1, solveTime:new Map(solveTime)});
+  assert.equal(el.textContent, '図のセット：残り 11秒 / 24秒');
+});

@@ -49,21 +49,25 @@ export function countdown(limit, ms) {
   return left ? "残り " + clockText(left) + " / " + clockText(limit) : "時間超過 / " + clockText(limit);
 }
 let cachedGroup;
-function budget(s,q) {
-  if (!q.diagram) return limitSeconds(q);
-  if (cachedGroup?.list === s.questions && s.position >= cachedGroup.start && s.position < cachedGroup.end) return cachedGroup.limit;
+function diagramGroup(s,q) {
+  if (cachedGroup?.list === s.questions && s.position >= cachedGroup.start && s.position < cachedGroup.end) return cachedGroup;
   let start=s.position, end=s.position+1, limit=0;
   while(start && s.questions[start-1].diagram === q.diagram) start--;
   while(end<s.questions.length && s.questions[end].diagram === q.diagram) end++;
   for(let i=start;i<end;i++) limit+=limitSeconds(s.questions[i]);
-  cachedGroup={list:s.questions,start,end,limit};return limit;
+  cachedGroup={list:s.questions,start,end,limit};return cachedGroup;
 }
 export function tickLimit(s) {
   const out=document.getElementById("quiz-limit");
   if(!out) return;
   const q=s.questions[s.position];
   if (!q || location.hash !== "#quiz") {out.hidden=true;return;}
-  const limit=budget(s,q), ms=s.solveTime.get(s.position) ?? 0;
+  const group = q.diagram ? diagramGroup(s,q) : null;
+  const limit = group ? group.limit : limitSeconds(q);
+  let ms = 0;
+  for (let i = group?.start ?? s.position; i < (group?.end ?? s.position + 1); i++) {
+    ms += s.solveTime.get(i) ?? 0;
+  }
   const label=(q.diagram?"図のセット：":"")+countdown(limit,ms);
   out.hidden=false;
   if(out.textContent!==label)out.textContent=label;
