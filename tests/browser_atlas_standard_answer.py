@@ -32,7 +32,7 @@ package = json.dumps(encrypt({
     "source": {"kind": "ankiconnect", "profile": "Synthetic", "timezone": "Asia/Tokyo"},
     "synced_at": now.isoformat(),
     "cards": [
-        {"id": i, "note_id": i, "deck": {101:"理科::物理",102:"理科::化学",103:"英語",104:"未選択"}[i], "tags": [], "fields": {},
+        {"id": i, "note_id": i, "review_version":"synthetic", "deck": {101:"理科::物理",102:"理科::化学",103:"英語",104:"未選択"}[i], "tags": [], "fields": {},
          "front_html": f'QUESTION_{i}<img src="./api/media/{image_id}" alt="問題図">' if i == 101 else "",
          "back_html": f'ANSWER_{i}<img src="./api/media/{image_id}" alt="解答図">' if i == 102 else "",
          "front": f"QUESTION_{i}", "back": f"ANSWER_{i}", "queue": 0, "suspended": False}
@@ -77,7 +77,7 @@ def exercise(url, browser, width, theme):
     search = decks.get_by_role("searchbox", name="デッキを検索")
     expect(page.locator(".practice-scope summary")).to_contain_text("全デッキ")
     expect(page.locator(".quick-filters button")).to_have_count(3)
-    expect(page.locator(".scope-head .catalog-progress")).to_contain_text("正解済み 0 / 2 問")
+    expect(page.locator(".scope-head .catalog-progress")).to_contain_text("未回答 2")
     decks.get_by_role("button", name="選択をクリア").click()
     search.fill("理科 物理")
     physics = decks.get_by_role("checkbox", name="理科 / 物理", exact=True)

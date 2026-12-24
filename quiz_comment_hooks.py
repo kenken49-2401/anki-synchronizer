@@ -77,6 +77,18 @@ def patch_question_clock(source):
     return output
 
 
+def patch_catalog(source):
+    marker = re.search(r"""["']catalog-progress["']""", source)
+    read = re.search(rf"function\s+({IDENT})\s*\([^()]*\)\s*\{{\s*return\s+globalThis\.quizExamCredit\.count", source)
+    if not marker or not read:
+        raise PackageError("Missing deck progress or question history reader")
+    funcs = list(re.finditer(rf"function\s+{IDENT}\s*\(\s*({IDENT})\s*,\s*({IDENT})\s*\)\s*\{{", source[:marker.start()]))
+    if not funcs or "new Map" not in source[funcs[-1].end():marker.start()] or marker.start()-funcs[-1].end()>650:
+        raise PackageError("Unknown deck progress function")
+    fn = funcs[-1]
+    return source[:fn.end()] + f"return globalThis.quizQuestionCatalog({fn[1]},{fn[2]},{read[1]});" + source[fn.end():]
+
+
 def encrypted_program(base,key):
     aad=b'quiz-code.bin'
     aes=AESGCM(key)
@@ -85,7 +97,7 @@ def encrypted_program(base,key):
         restored=patch_english_history(patch_exam_credit(archive_english_translation(archive_public(restore(source)))))
     except ValueError as exc:
         raise PackageError(str(exc)) from None
-    updated=patch_question_clock(patch_program(restored))
+    updated=patch_catalog(patch_question_clock(patch_program(restored)))
     # A new archive anchor mismatch must never roll back existing quiz fixes.
     try:
         updated=patch_pe_archive(updated)

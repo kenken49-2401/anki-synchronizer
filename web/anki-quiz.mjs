@@ -1,3 +1,4 @@
+import { catalogProgress } from "./quiz-catalog.mjs";
 import { limitSeconds, countdown } from "./quiz-time-limits.mjs";
 import { configureQuizCloud, quizCloudSettings, syncAtlasHistory } from "./anki-history-cloud.mjs?v=3";
 import { combineReviewMarks, needsPracticeReview, makePracticeClock, aggregatePracticeDays } from "./anki-practice-tools.mjs?v=1";
@@ -118,17 +119,6 @@ function practiceButton(label, handler, style = "secondary") {
   return button;
 }
 
-function catalogProgress(stats, title) {
-  const result = el("small", undefined, "catalog-progress");
-  const correct = stats?.solved ?? 0, total = stats?.cards ?? 0;
-  const bar = el("progress");
-  bar.max = Math.max(1, total);
-  bar.value = correct;
-  bar.hidden = !total;
-  bar.setAttribute("aria-label", title + " の正解済み問題数");
-  result.append(`正解済み ${correct} / ${total} 問`, bar);
-  return result;
-}
 
 // The range tree selects multiple decks. The catalog starts one deck directly.
 // Build them together so a parent with its own cards has the same scope in both.
@@ -272,20 +262,21 @@ function makeMultiPracticePicker(nodes, statsFor, scope, onChange, branchState, 
   return {root, catalog};
 }
 
-function deckPracticeStats(snapshot, history, paused) {
+function deckPracticeStats(snapshot, history, paused, needsReview) {
   const summary = new Map(), direct = new Map();
-  function add(map, name, solved) {
-    const stats = map.get(name) ?? { cards: 0, solved: 0 };
+  function add(map, name, state) {
+    const stats = map.get(name) ?? { cards: 0, correct:0, wrong:0, review:0, pending:0 };
     stats.cards++;
-    if (solved) stats.solved++;
+    stats[state]++;
     map.set(name, stats);
   }
   for (const card of snapshot.cards) {
     if (card.suspended || card.queue < 0 || paused[card.id] || !hasSides(card)) continue;
-    const solved = history.byCard.get(card.id)?.some(event => event.correct && !event.needsReview);
-    add(direct, card.deck, solved);
+    const last = history.byCard.get(card.id)?.find(event => !event.needsReview);
+    const state = needsReview(card.id) ? "review" : !last ? "pending" : last.correct ? "correct" : "wrong";
+    add(direct, card.deck, state);
     const parts = card.deck.split("::");
-    for (let i = 1; i <= parts.length; i++) add(summary, parts.slice(0, i).join("::"), solved);
+    for (let i = 1; i <= parts.length; i++) add(summary, parts.slice(0, i).join("::"), state);
   }
   return (deck, children) => (children ? summary : direct).get(deck);
 }
@@ -718,7 +709,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     const title = el("h2", "練習");
     practice.classList.toggle("anki-standard-practice", standardAnswer);
     if (standardAnswer) practice.toggleAttribute("data-answer-open", reviewIndex !== null || revealed || Boolean(draft.trim()));
-    const deckStats = standardAnswer && !roundStarted ? deckPracticeStats(snapshot, history, profile.paused) : null;
+    const deckStats = standardAnswer && !roundStarted ? deckPracticeStats(snapshot, history, profile.paused, practiceNeedsReview) : null;
     const picker = !standardAnswer && practicePicker(practiceDeck, practiceSubdecks, (name, includeSubdecks) => {
       if (busy || !live() || (name === practiceDeck && includeSubdecks === practiceSubdecks)) return;
       practiceDeck = name;

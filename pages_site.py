@@ -39,7 +39,7 @@ ASSETS = {"quiz-public-center.mjs", "quiz.html", "quiz-loader.mjs", "quiz.css", 
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
           "rich-note-field.mjs", "theme.js", "theme.css",
           "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"}
-ASSETS.update({"quiz-sync-help.mjs", "quiz-sync-device.mjs", "quiz-pe-archive.mjs", "quiz-time-limits.mjs"})
+ASSETS.update({"quiz-sync-help.mjs", "quiz-sync-device.mjs", "quiz-pe-archive.mjs", "quiz-time-limits.mjs", "quiz-catalog.mjs"})
 BUILD_FILE = "release.json"
 MEDIA_FILE = re.compile(r"media-[a-f0-9]{64}\.enc\.json")
 MEDIA_CHUNK_BYTES = 4 * 1024 * 1024

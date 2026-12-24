@@ -10,13 +10,14 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from playwright.sync_api import sync_playwright, expect
 from browser_quiz_sync_recovery import SourceHandler, ROOT, PASSWORD, SOURCE, fx
 from pages_crypto import encrypt
-from quiz_comment_hooks import patch_question_clock
+from quiz_comment_hooks import patch_question_clock, patch_catalog
+from quiz_exam_credit import patch_exam_credit
 
 
 class TimerHandler(SourceHandler):
     def do_GET(self):
         if urlsplit(self.path).path == '/legacy/app.js':
-            data = patch_question_clock((SOURCE / 'app.js').read_text()).encode()
+            data = patch_catalog(patch_exam_credit(patch_question_clock((SOURCE / 'app.js').read_text()))).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'text/javascript')
             self.send_header('Content-Length', str(len(data)))
@@ -49,10 +50,20 @@ def main():
                 f=page.locator('#atlas-password')
                 f.fill(PASSWORD);f.press('Enter')
                 page.locator('#subject-select').select_option('chemistry')
+                # Exercise the actual catalog UI and a four-state fixture without user records.
+                page.locator('a[href="#home"]').first.click()
+                legend=page.locator('.catalog-progress .catalog-legend').first
+                expect(legend).to_contain_text('未回答')
+                assert page.locator('.catalog-track').first.evaluate('(el)=>el.scrollWidth<=el.clientWidth')
+                stats=page.evaluate("""() => {const qs=[{id:'a'},{id:'b'},{id:'c'},{id:'d'},{id:'a'}];const read=q=>({a:{attempts:1,lastCorrect:true},b:{attempts:2,lastCorrect:false},c:{attempts:1,lastCorrect:true,review:{marked:true}},d:{attempts:0}}[q.id]);const el=globalThis.quizQuestionCatalog(qs,'fixture',read);return Array.from(el.querySelectorAll('.catalog-track span')).map(x=>[x.dataset.state,x.style.width]);}""")
+                assert stats == [['correct','25%'],['wrong','25%'],['review','25%'],['pending','25%']], stats
+                page.locator('a[href="#stats"]').first.click()
                 page.clock.install()
                 fx.question(page).click()
                 timer=page.locator('#quiz-limit')
                 expect(timer).to_contain_text('残り')
+                assert timer.evaluate('(el)=>getComputedStyle(el).color') == 'rgb(255, 221, 67)'
+                assert timer.evaluate('(el)=>parseFloat(getComputedStyle(el).fontSize)') >= 18
                 assert page.locator('.quiz-timer-bar .shell').first.evaluate('(el)=>el.scrollWidth<=el.clientWidth')
                 page.clock.run_for(2000)
                 before=timer.inner_text()
