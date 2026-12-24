@@ -1,3 +1,4 @@
+import { installAutoWordOrder } from "./quiz-word-order.mjs";
 import { questionCatalog } from "./quiz-catalog.mjs";
 import { tickLimit } from "./quiz-time-limits.mjs";
 import { requireAccess, showApp } from "./atlas-access.mjs";
@@ -269,6 +270,7 @@ async function start() {
   globalThis.quizPeArchive=createPeArchive();
   globalThis.quizTickLimit=tickLimit;
   globalThis.quizQuestionCatalog=questionCatalog;
+  installAutoWordOrder();
   app.start(assetReader(key, data, masterKey));
 }
 

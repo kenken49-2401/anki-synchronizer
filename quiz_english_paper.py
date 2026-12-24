@@ -5,6 +5,7 @@ separate versioned key is for practice on the original rather than adaptations.
 """
 from copy import deepcopy
 from pages_crypto import PackageError
+from quiz_word_order import IDS, convert_order
 
 EXTRA_STORE = frozenset(['tw26-11-2b-interview-1','tw26-11-3b-translation-1',
                          *(f'tw26-12-3b-1c-{n}' for n in (1,2,3))])
@@ -21,8 +22,9 @@ def update_originals(bank, rows):
     data={r['id']:r for r in rows}
     if len(rows)!=457 or len(data)!=457 or set(data)!=expected:
         raise PackageError('English source coverage mismatch')
+    converted=[]; unresolved=[]
     for q in allitems:
-        key=q['id']; r=data[key]
+        key=q['id']; r=data[key]; previous_sample=q.get('sampleAnswer')
         if any(k not in FIELDS|BASE for k in q):
             raise PackageError('Unknown English source field')
         level=r['level']
@@ -59,3 +61,6 @@ def update_originals(bank, rows):
         q['explanation']+='\n\n'+badge+('（'+r['benchmark']+'）' if r.get('benchmark') else '')+('\n保管理由：'+reason if reason else '')
         # Ordinary practice feedback for English multiple choice does not normally display explanations.
         if ready:q['applied']=True
+        if ready and key in IDS and not q.get('englishOriginalArchive'):
+            (converted if convert_order(q,previous_sample) else unresolved).append(key)
+    print(f'English word-order: converted {len(converted)}; unresolved {len(unresolved)}: '+','.join(unresolved))

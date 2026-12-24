@@ -39,7 +39,7 @@ ASSETS = {"quiz-public-center.mjs", "quiz.html", "quiz-loader.mjs", "quiz.css", 
           "anki-quiz.mjs", "anki-practice-tools.mjs", "anki-history-cloud.mjs", "anki-quiz-state.mjs", "card-html.mjs", "quiz-integration.mjs",
           "rich-note-field.mjs", "theme.js", "theme.css",
           "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"}
-ASSETS.update({"quiz-sync-help.mjs", "quiz-sync-device.mjs", "quiz-pe-archive.mjs", "quiz-time-limits.mjs", "quiz-catalog.mjs"})
+ASSETS.update({"quiz-sync-help.mjs", "quiz-sync-device.mjs", "quiz-pe-archive.mjs", "quiz-time-limits.mjs", "quiz-catalog.mjs", "quiz-word-order.mjs"})
 BUILD_FILE = "release.json"
 MEDIA_FILE = re.compile(r"media-[a-f0-9]{64}\.enc\.json")
 MEDIA_CHUNK_BYTES = 4 * 1024 * 1024
@@ -343,7 +343,7 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
         if english_originals:
             from quiz_english_originals import add_originals_to_specification
             specification = add_originals_to_specification(specification, english_originals)
-        version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest() + b"english-class-decks-v5-format-groups").hexdigest()
+        version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest() + b"english-class-decks-v6-tap-order").hexdigest()
         if chemistry_updates:
             version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(supplement.read_bytes()).digest()).hexdigest()
         if public_updates:

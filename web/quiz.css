@@ -617,3 +617,7 @@ button.mol-atom { width: 44px; height: 44px; background: var(--white); border: 1
 :root[data-theme=dark] .catalog-progress [data-state=correct] {--state-color:#5ec482;}
 :root[data-theme=dark] .catalog-progress [data-state=wrong] {--state-color:#ff8185;}
 :root[data-theme=dark] .catalog-progress [data-state=review] {--state-color:#f8c04f;}
+
+/* Thumb-friendly word-order chips on small screens. */
+.order-line button { min-height:44px; padding:8px 12px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.order-selected { min-height:64px; align-content:flex-start; }
