@@ -429,7 +429,7 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   let profile, history, selected, revealed = false, busy = false;
   const trail = [];
   let reviewIndex = null, resultOpener = null, roundSize = 0;
-  let roundQueue = [], roundCursor = 0, timerText, timerId;
+  let roundQueue = [], roundCursor = 0, timerText, remainingText, timerId;
   let draft = '', started = performance.now(), elapsed = 0, done = 0, right = 0, reviewCount = 0;
   let draftReview, marks = Object.create(null);
   const practiceClock = makePracticeClock(), roundClock = makePracticeClock();
@@ -618,9 +618,16 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
   function updateTimer() {
     if (!timerText?.isConnected) return;
     const totalMs = standardAnswer ? roundClock.value() : elapsed;
-    const remaining = document.body.hasAttribute("data-quiz") && standardAnswer && selected && reviewIndex === null
-      ? countdown(limitSeconds(selected.card), practiceClock.value()) + "　" : "";
-    const label = remaining + "解答時間 " + Math.floor(totalMs / 1000) + "秒";
+    if (remainingText?.isConnected && selected && reviewIndex === null) {
+      const limit = limitSeconds(selected.card);
+      const ms = practiceClock.value();
+      remainingText.textContent = countdown(limit, ms);
+      remainingText.classList.toggle("low-time", limit - ms / 1000 <= 5);
+      if (ms >= limit * 1000 && !revealed && !busy && live() && document.hasFocus() && !document.hidden) {
+        practice.querySelector(".anki-standard button.unknown:enabled")?.click();
+      }
+    }
+    const label = "解答時間 " + Math.floor(totalMs / 1000) + "秒";
     if (timerText.textContent !== label) timerText.textContent = label;
   }
 
@@ -864,6 +871,10 @@ export function mountAnkiQuiz(root, { snapshot, key, cardHTML, bindMedia, cardAc
     if (standardAnswer) {
       const timer = el("div", undefined, "quiz-timer-bar");
       timerText.setAttribute("role", "timer");
+      if (document.body.hasAttribute("data-quiz") && selected && reviewIndex === null) {
+        remainingText = el("strong", undefined, "quiz-countdown");
+        timer.append(remainingText, " ");
+      }
       timer.append(timerText);
       const top = el("div", undefined, "atlas-range-actions");
       top.append(changeRange);

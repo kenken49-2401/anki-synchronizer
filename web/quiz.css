@@ -68,7 +68,10 @@ nav a[aria-current] { background: var(--accent-soft); color: var(--accent-dark);
 }
 .quiz-timer-bar .shell { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.25em 1em; }
 #quiz-limit { margin-inline-end:auto; }
-#quiz-limit.over-limit { text-decoration:underline; }
+#quiz-limit, .quiz-countdown { display:inline-block; font-size:clamp(1.15rem,5vw,1.6rem); font-weight:800; font-variant-numeric:tabular-nums; padding:.1em .45em; border-radius:.35em; color:var(--accent-dark); background:var(--accent-soft); }
+#quiz-limit[hidden] { display:none; }
+#quiz-limit.low-time, .quiz-countdown.low-time { color:#fff; background:#a51f27; outline:2px solid currentColor; }
+:root[data-theme="dark"] :is(#quiz-limit,.quiz-countdown).low-time { color:#27100e; background:#ffaaa1; }
 html:has(.quiz-timer-bar:not([hidden])) { scroll-padding-top: 36px; }
 main { padding-block: 32px 52px; }
 h1, h2, p { margin: 0; }

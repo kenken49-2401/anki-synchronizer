@@ -62,13 +62,13 @@ def main():
                 page.evaluate("document.hasFocus=()=>true;window.dispatchEvent(new Event('focus'))")
                 page.clock.fast_forward(400000)
                 expect(timer).to_contain_text('時間超過')
-                page.get_by_role('button',name='解答を表示',exact=True).click()
-                page.get_by_role('button', name='正解として記録',exact=True).click()
+                expect(page.locator('.feedback:visible').first).to_contain_text('不正解')
+                page.clock.run_for(2000)
                 page.get_by_role('button', name='進捗に戻る').click()
-                expect(fx.question(page)).to_contain_text('100%（1/1）')
+                expect(fx.question(page)).to_contain_text('0%（0/1）')
                 page.close()
             browser.close()
-            print('PASS: actual desktop/mobile exercise, progress on focus only, expiry leaves item ungraded and answerable, exactly one subsequent correct answer.')
+            print('PASS: desktop and mobile expiry records one unknown answer after focus resumes.')
 
 if __name__ == '__main__':
     main()

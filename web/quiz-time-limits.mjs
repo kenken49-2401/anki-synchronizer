@@ -57,7 +57,27 @@ function diagramGroup(s,q) {
   for(let i=start;i<end;i++) limit+=limitSeconds(s.questions[i]);
   cachedGroup={list:s.questions,start,end,limit};return cachedGroup;
 }
+let currentSession;
+function expireQuestion(session, position, group) {
+  // Navigation and manual grading finish synchronously before this callback.
+  if (session !== currentSession || session.position !== position || session.solving?.index !== position ||
+      session.answers.has(position) || session.revealed.has(position) || session.reviewFromResults ||
+      location.hash !== "#quiz" || document.hidden || !document.hasFocus()) return;
+  const card = document.querySelector(".quiz-page .quiz-card");
+  if (!group) {
+    card?.querySelector("button.unknown:enabled")?.click();
+    return;
+  }
+  const fields = Array.from(card?.querySelectorAll(".diagram-rows select:enabled") ?? []);
+  if (fields.length !== group.end - group.start) return;
+  for (const field of fields) {
+    if (!field.value) field.value = "-1";
+  }
+  fields[0].form.requestSubmit();
+}
+
 export function tickLimit(s) {
+  currentSession = s;
   const out=document.getElementById("quiz-limit");
   if(!out) return;
   const q=s.questions[s.position];
@@ -72,4 +92,9 @@ export function tickLimit(s) {
   out.hidden=false;
   if(out.textContent!==label)out.textContent=label;
   out.classList.toggle("over-limit",ms>=1000*limit);
+  out.classList.toggle("low-time", limit - ms / 1000 <= 5);
+  if (ms >= limit * 1000 && s.answers && !s.answers.has(s.position)) {
+    const position = s.position;
+    queueMicrotask(() => expireQuestion(s, position, group));
+  }
 }
