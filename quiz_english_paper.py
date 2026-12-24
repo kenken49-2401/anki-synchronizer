@@ -24,7 +24,7 @@ def update_originals(bank, rows):
         raise PackageError('English source coverage mismatch')
     converted=[]; unresolved=[]
     for q in allitems:
-        key=q['id']; r=data[key]; previous_sample=q.get('sampleAnswer')
+        key=q['id']; r=data[key]; previous_sample=q.get('sampleAnswer'); previous_note=q.get('explanation','')
         if any(k not in FIELDS|BASE for k in q):
             raise PackageError('Unknown English source field')
         level=r['level']
@@ -62,5 +62,5 @@ def update_originals(bank, rows):
         # Ordinary practice feedback for English multiple choice does not normally display explanations.
         if ready:q['applied']=True
         if ready and key in IDS and not q.get('englishOriginalArchive'):
-            (converted if convert_order(q,previous_sample) else unresolved).append(key)
+            (converted if convert_order(q,previous_sample, previous_note) else unresolved).append(key)
     print(f'English word-order: converted {len(converted)}; unresolved {len(unresolved)}: '+','.join(unresolved))

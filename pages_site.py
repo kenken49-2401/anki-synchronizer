@@ -343,7 +343,7 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
         if english_originals:
             from quiz_english_originals import add_originals_to_specification
             specification = add_originals_to_specification(specification, english_originals)
-        version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest() + b"english-class-decks-v6-tap-order").hexdigest()
+        version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest() + b"english-class-decks-v7-order-conditions").hexdigest()
         if chemistry_updates:
             version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(supplement.read_bytes()).digest()).hexdigest()
         if public_updates:

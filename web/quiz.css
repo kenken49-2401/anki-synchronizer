@@ -621,3 +621,8 @@ button.mol-atom { width: 44px; height: 44px; background: var(--white); border: 1
 /* Thumb-friendly word-order chips on small screens. */
 .order-line button { min-height:44px; padding:8px 12px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 .order-selected { min-height:64px; align-content:flex-start; }
+
+.constrained-order .order-edit-controls{display:flex;align-items:end;gap:.4rem;flex-wrap:wrap;margin:.35rem 0}
+.constrained-order .order-edit-controls:empty{display:none}
+.constrained-order .order-edit-controls label{display:grid;gap:.2rem}
+.constrained-order .order-edit-controls input{max-width:100%;font-size:16px}

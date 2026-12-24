@@ -97,7 +97,12 @@ def encrypted_program(base,key):
         restored=patch_english_history(patch_exam_credit(archive_english_translation(archive_public(restore(source)))))
     except ValueError as exc:
         raise PackageError(str(exc)) from None
+    from quiz_word_order import patch_order_ui
     updated=patch_catalog(patch_question_clock(patch_program(restored)))
+    try:
+        updated=patch_order_ui(updated)
+    except ValueError as exc:
+        raise PackageError(str(exc)) from None
     # A new archive anchor mismatch must never roll back existing quiz fixes.
     try:
         updated=patch_pe_archive(updated)
@@ -117,3 +122,4 @@ def encrypted_program(base,key):
     iv=os.urandom(12)
     packed=gzip.compress(updated.encode(),compresslevel=6,mtime=0)
     return iv+aes.encrypt(iv,packed,aad), hashlib.sha256(updated.encode()).hexdigest()
+
