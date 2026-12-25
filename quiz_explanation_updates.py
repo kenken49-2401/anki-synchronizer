@@ -360,6 +360,8 @@ def patch_encrypted_bank(ciphertext: bytes, key: bytes, specification: bytes,
         if chemistry_metadata is not None:
             from quiz_chem_difficulty import apply_chemistry_metadata
             apply_chemistry_metadata(bank, chemistry_metadata)
+        from quiz_chem_difficulty import normalize_chemistry_deck_titles
+        normalize_chemistry_deck_titles(bank)
         packed = gzip.compress(json.dumps(bank, ensure_ascii=False, allow_nan=False,
                                           separators=(",", ":")).encode(), compresslevel=6, mtime=0)
         nonce = secrets.token_bytes(12)

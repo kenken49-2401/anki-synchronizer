@@ -356,7 +356,7 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
         chemistry_metadata_path = ROOT / "quiz-chem-difficulty.json"
         chemistry_metadata = json.loads(chemistry_metadata_path.read_text()) if chemistry_metadata_path.is_file() else None
         if chemistry_metadata is not None:
-            version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(chemistry_metadata_path.read_bytes()).digest() + b"chem-star-v1").hexdigest()
+            version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(chemistry_metadata_path.read_bytes()).digest() + b"chem-star-v2-deck-titles").hexdigest()
         bank_override = (patch_encrypted_bank(base, base64.b64decode(payload["quiz"], validate=True),
                                               specification, chemistry_updates, public_updates, public_split, english_paper or None, chemistry_metadata), version)
     program_override = None

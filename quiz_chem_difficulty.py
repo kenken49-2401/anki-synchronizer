@@ -53,6 +53,70 @@ def apply_chemistry_metadata(bank, metadata):
     if missing:raise PackageError("Chemistry metadata IDs not found: "+str(len(missing)))
     print(f"Chemistry metadata: {len(seen)} explicit IDs matched.")
 
+
+# Deck labels are display metadata only. IDs, question order and answers stay
+# intact so saved exercise ranges and histories continue to address the same data.
+def normalize_chemistry_deck_titles(bank):
+    seminar_rounds = {
+        "s-chem-tw26-nov1": "11月①",
+        "s-chem-tw26-nov2": "11月②",
+        "s-chem-tw26-nov3": "11月③",
+        "s-chem-tw26-dec1": "12月①",
+        "s-chem-tw26-dec2": "12月②",
+        "s-chem-tw26-dec3": "12月③",
+        "s-chem-tw26-dec-ex": "12月②補講",
+        "s-chem-tw26-cross": "横断演習",
+        "s-chem-tw26-advanced": "横断演習",
+        "s-chem-tw26-transfer": "横断演習",
+    }
+    recall_collection = "暗記・想起マスターリスト"
+    seminar_collection = "化学テストゼミ復習"
+    round_re = re.compile(r"^(\d{1,2}月[①②③④⑤⑥⑦⑧⑨]補講?|\d{1,2}月[①②③④⑤⑥⑦⑧⑨]|冬期[①②③④⑤⑥⑦⑧⑨]|横断演習)(?:[\s｜・:：]+)(.*)$")
+    # Fullmatch of a source prefix keeps the topic separate from the printed label.
+    recall_re = re.compile(r"^((?:有機|無機|高分子)正誤[A-ZＡ-Ｚ]|\d{1,2}月[①②③④⑤⑥⑦⑧⑨]|(?:夏期)?[αβ][①②③④⑤⑥⑦⑧⑨]|高分子[①②③④⑤⑥⑦⑧⑨]|12/(?:23|24|25)追加|分類未記載)(?:[\s｜・:：]+)(.*)$")
+    changed = 0
+    for bank_name in ("chemistry.json", "chem-tw26-review.json"):
+        for section in bank.get("banks", {}).get(bank_name, {}).get("sections", []):
+            sid = section["id"]
+            old = section.get("title", "")
+            collection = section.get("collection")
+            title = old.strip()
+            if collection in (seminar_collection, "テストゼミ復習"):
+                section["collection"] = seminar_collection
+                marker = round_re.match(title)
+                if marker:
+                    label, topic = marker.groups()
+                else:
+                    label, topic = seminar_rounds.get(sid, ""), title
+                    if not label:
+                        rounds = {q.get("sourceRound") for q in section["questions"]
+                                  if isinstance(q.get("sourceRound"), str)
+                                  and q["sourceRound"] != "収録回未特定"}
+                        label = next(iter(rounds)) if len(rounds) == 1 else ("横断演習" if rounds else "回未確認")
+                topic = re.sub(r"^(?:化学)?テストゼミ復習(?:[\s｜・:：]+)", "", topic).strip()
+                # A past fallback label is already normalized and must not be added twice.
+                if topic.startswith((label + "｜", "回未確認｜", "横断演習｜")):
+                    title = topic
+                else:
+                    title = f"{label}｜{topic}" if topic else label
+            elif collection == recall_collection:
+                title = re.sub(r"^想起リスト[\s｜・:：]*", "", title).strip()
+                title = re.sub(r"[\s｜・:：]*想起リスト$", "", title).strip()
+                marker = recall_re.match(title)
+                if marker:
+                    label, topic = marker.groups()
+                else:
+                    date = re.match(r"s-chem-2612(23|24|25)-", sid)
+                    label = f"12/{date[1]}追加" if date else "分類未記載"
+                    topic = title
+                title = f"{label}｜{topic}" if topic else label
+            else:
+                continue
+            if old != title:
+                section["title"] = title
+                changed += 1
+    print(f"Chemistry deck titles: {changed} display titles normalized.")
+
 def patch_chemistry_ui(source):
     # The base app's legacy static mapping overwrites values supplied by the
     # bank; give a source question's explicitly stored rating precedence.
