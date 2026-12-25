@@ -4,6 +4,8 @@ const rate = (points, max) => Number.isFinite(points) && max > 0 ? 100 * points 
 const pct = x => Number.isFinite(x) ? fmt(x) + '%' : '未確認';
 const gap = (x, y) => Number.isFinite(x) && Number.isFinite(y) ? (x > y ? '+' : '') + fmt(x-y) + 'pt' : '未比較';
 const node = (tag, s) => {const e=document.createElement(tag); if(s!=null)e.textContent=s;return e;};
+const exactStars = r => typeof r.difficultyStars==='string' && r.difficultyStars ? r.difficultyStars : null;
+const starText = r => exactStars(r) ?? (r.difficultyNote ? '原解説に記載なし' : '未確認');
 const option = (select, label, value) => {const v=node('option',label);v.value=value;select.append(v);};
 function bar(label, value, details, kind){
   const root=node('div');root.className='chem-line chem-'+kind;
@@ -60,7 +62,7 @@ export function installChemAnalysis(host, load){
     loaded=true;const serial=++generation;status.textContent='非公開の成績を読み込み中…';
     try{const data=await load();if(serial!==generation)return;
       if(data?.schemaVersion!==1||!Array.isArray(data.rounds)||!Array.isArray(data.items))throw Error('データの形式を確認できませんでした。');
-      status.textContent='青：本人　橙：クラス平均。得点率は部分点込み。資料がない欄は未確認です。';render(data);
+      status.textContent='青：本人　橙：クラス平均。得点率は部分点込み。★・☆は解説資料の印刷どおり。得点率とは別です。';render(data);
     }catch(e){if(serial!==generation)return;loaded=false;status.textContent=e.message||'読み込みに失敗しました。';
       const retry=node('button','再読み込み');retry.type='button';retry.onclick=()=>{body.replaceChildren();wrap.ontoggle()};body.replaceChildren(retry);}
   };
@@ -83,7 +85,7 @@ export function installChemAnalysis(host, load){
       card.append(bar('本人',self,points(r.earned,r.max,'未確認'),'self'),bar('クラス平均',avg,points(r.average,r.max,'資料なし'),'class'));
       if(r.n||r.submitted){const n=node('p','集計 '+(r.n??'不明')+'名 ／ 提出 '+(r.submitted??'不明')+'名');n.className='chem-note';card.append(n);}
       const go=node('button',r.round+'の小問を確認');go.className='chem-jump';go.type='button';
-      go.onclick=()=>{round.value=r.round;subset.value='';keyword.value='';draw();round.focus({preventScroll:true});detailTitle.scrollIntoView({block:'start'});};
+      go.onclick=()=>{round.value=r.round;subset.value='';stars.value='';keyword.value='';draw();round.focus({preventScroll:true});detailTitle.scrollIntoView({block:'start'});};
       card.append(go);meta(card,[r.source&&'出典：'+r.source]);(index<3?cards:earlier).append(card);
     }
     if(data.insights?.items?.length){
@@ -99,35 +101,41 @@ export function installChemAnalysis(host, load){
     function field(label,e){e.setAttribute('aria-label',label);const l=node('label',label);l.append(e);controls.append(l);return e;}
     const round=field('回',node('select'));option(round,'すべての回','');for(const r of data.rounds)option(round,r.round,r.round);
     const subset=field('表示する項目',node('select'));for(const [label,key] of [['すべて',''],['本人・クラスの両方あり','both'],['クラス平均未満','below'],['未確認項目あり','missing']])option(subset,label,key);
+    const stars=field('原資料の難易度',node('select'));option(stars,'すべて','');
+    for(const mark of ['★','★☆','★★','★★☆','★★★'])option(stars,mark,mark);
+    option(stars,'星の記載なし・未確認','none');
     const keyword=field('分野・設問で絞る',node('input'));keyword.type='search';keyword.placeholder='例：浸透圧';
     const count=node('p'),results=node('div');count.className='chem-count';count.setAttribute('aria-live','polite');body.append(count,results);
     function fold(name,list,open){const section=node('details');section.open=open;section.className='chem-fold';section.append(node('summary',name+' · '+list.length+'項目'));return section;}
     function draw(){
       results.replaceChildren();const query=keyword.value.trim().normalize('NFKC').toLowerCase(),items=data.items.filter(r=>{
         const self=rate(r.earned,r.max),both=Number.isFinite(self)&&Number.isFinite(r.pct);
-        return (!round.value||r.round===round.value)&&(!subset.value||(subset.value==='both'?both:subset.value==='below'?both&&self<r.pct:!both))
+        const marks=exactStars(r)?.match(/[★☆]+/g)??[];
+        return (!stars.value||(stars.value==='none'?!marks.length:marks.includes(stars.value)))&&(!round.value||r.round===round.value)&&(!subset.value||(subset.value==='both'?both:subset.value==='below'?both&&self<r.pct:!both))
           && [r.primary,...(r.secondary??[]),r.name,r.item,`第${r.major}問 ${r.item}`].some(v=>String(v??'').normalize('NFKC').toLowerCase().includes(query));});
       count.textContent=items.length+'項目'+(items.length?'。回・大問を開いて確認できます。':'。条件に一致する項目はありません。');
       const byRound=by(items,r=>r.round);
-      for(const [rname,rlist] of byRound){const parent=fold(rname,rlist,Boolean(round.value||query||subset.value)),n=data.rounds.find(x=>x.round===rname)?.n;
+      for(const [rname,rlist] of byRound){const parent=fold(rname,rlist,Boolean(round.value||query||subset.value||stars.value)),n=data.rounds.find(x=>x.round===rname)?.n;
         results.append(parent);
         for(const [major,list] of by(rlist,r=>r.major)){
-          const group=fold('第'+major+'問',list,Boolean(query||subset.value));parent.append(group);
+          const group=fold('第'+major+'問',list,Boolean(query||subset.value||stars.value));parent.append(group);
           function cards(){if(group.childElementCount>1||!group.open||!group.isConnected)return;
             const host=node('ol');host.className='chem-grid';group.append(host);
             for(const r of list){const card=node('li'),self=rate(r.earned,r.max);card.className='chem-card';
               const src=[...new Set([r.selfSource,r.statSource].filter(Boolean))].join(' / ')||r.tagSource;
               caption(card,[r.part,r.item].filter(Boolean).join(' ')+'｜'+(r.name||r.primary),self,r.pct);
+              const level=node('p',r.round+' テストゼミ ｜ 原資料の難易度：'+starText(r));level.className='chem-note';card.append(level);
               card.append(bar('本人',self,points(r.earned,r.max,'未確認'),'self'),bar('クラス得点率',r.pct,pct(r.pct),'class'));
               const nline=node('p','満点者 '+(Number.isFinite(r.full)&&n?r.full+'/'+n+'名（'+pct(rate(r.full,n))+'）':'未確認'));nline.className='chem-note';card.append(nline);
-              meta(card,['分野：'+[r.primary,...(r.secondary??[])].join('・'),src&&'出典：'+src]);host.append(card);
+              meta(card,[r.difficultySource&&'難易度の出典：'+r.difficultySource,'分野：'+[r.primary,...(r.secondary??[])].join('・'),src&&'出典：'+src]);host.append(card);
             }
           }
           group.addEventListener('toggle',cards);cards();
         }
       }
     }
-    round.onchange=subset.onchange=keyword.oninput=draw;draw();
+    round.onchange=subset.onchange=stars.onchange=keyword.oninput=draw;draw();
   }
   return reset;
 }
+
