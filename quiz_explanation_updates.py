@@ -36,7 +36,7 @@ def apply_explanation_updates(bank_package: dict, updates: list[dict]) -> None:
             targets, key = [bank["variants"][question_id]], field
         elif re.fullmatch(r"items\.[0-9a-f]{8}", field):
             targets, key = [bank["items"].setdefault(question_id, {})], field.split(".")[1]
-        elif field in {"explanation", "answerNote.summary"}:
+        elif field in {"explanation", "answerNote.summary", "instruction"}:
             targets, key = positions[bank_name][question_id], field
             if field == "answerNote.summary":
                 targets, key = [question["answerNote"] for question in targets], "summary"
