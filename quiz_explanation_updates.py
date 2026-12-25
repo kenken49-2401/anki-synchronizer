@@ -341,7 +341,7 @@ def append_public_split_sections(bank: dict, sections: list) -> None:
 
 
 def patch_encrypted_bank(ciphertext: bytes, key: bytes, specification: bytes,
-                         chemistry_sections: list | None = None, public_sections: list | None = None, public_split_sections: list | None = None, english_paper: list | None = None) -> bytes:
+                         chemistry_sections: list | None = None, public_sections: list | None = None, public_split_sections: list | None = None, english_paper: list | None = None, chemistry_metadata: dict | None = None) -> bytes:
     aead = AESGCM(key)
     aad = BANK_NAME.encode()
     try:
@@ -357,6 +357,9 @@ def patch_encrypted_bank(ciphertext: bytes, key: bytes, specification: bytes,
             append_public_center_questions(bank, public_sections)
         if public_split_sections:
             append_public_split_sections(bank, public_split_sections)
+        if chemistry_metadata is not None:
+            from quiz_chem_difficulty import apply_chemistry_metadata
+            apply_chemistry_metadata(bank, chemistry_metadata)
         packed = gzip.compress(json.dumps(bank, ensure_ascii=False, allow_nan=False,
                                           separators=(",", ":")).encode(), compresslevel=6, mtime=0)
         nonce = secrets.token_bytes(12)

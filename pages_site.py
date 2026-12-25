@@ -353,8 +353,12 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
             version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(english_paper_file.read_bytes()).digest()).hexdigest()
         if public_split:
             version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(public_split_file.read_bytes()).digest()).hexdigest()
+        chemistry_metadata_path = ROOT / "quiz-chem-difficulty.json"
+        chemistry_metadata = json.loads(chemistry_metadata_path.read_text()) if chemistry_metadata_path.is_file() else None
+        if chemistry_metadata is not None:
+            version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(chemistry_metadata_path.read_bytes()).digest() + b"chem-star-v1").hexdigest()
         bank_override = (patch_encrypted_bank(base, base64.b64decode(payload["quiz"], validate=True),
-                                              specification, chemistry_updates, public_updates, public_split, english_paper or None), version)
+                                              specification, chemistry_updates, public_updates, public_split, english_paper or None, chemistry_metadata), version)
     program_override = None
     if (ROOT / "quiz_comment_hooks.py").is_file() and "quiz" in payload:
         from quiz_comment_hooks import encrypted_program

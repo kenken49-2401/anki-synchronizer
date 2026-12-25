@@ -101,6 +101,8 @@ def encrypted_program(base,key):
     updated=patch_catalog(patch_question_clock(patch_program(restored)))
     try:
         updated=patch_order_ui(updated)
+        from quiz_chem_difficulty import patch_chemistry_ui
+        updated=patch_chemistry_ui(updated)
     except ValueError as exc:
         raise PackageError(str(exc)) from None
     # A new archive anchor mismatch must never roll back existing quiz fixes.
