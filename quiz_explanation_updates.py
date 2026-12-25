@@ -94,7 +94,7 @@ def append_chemistry_sections(bank: dict, sections: list) -> None:
     used = {q["id"] for s in existing for q in s["questions"]}
     for section in sections:
         sid = section["id"]
-        if not re.fullmatch(r"s-chem-261223-[a-z0-9-]+", sid):
+        if not re.fullmatch(r"s-chem-26122[345]-[a-z0-9-]+", sid):
             raise PackageError("Unexpected chemistry section ID.")
         if sid in by_id:
             if by_id[sid] == section:

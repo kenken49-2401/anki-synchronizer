@@ -264,8 +264,8 @@ def access_payload(password: str, *, chemistry_updates: list | None = None, publ
         raise PackageError("Quiz bundle does not match the publishing key.") from None
     if chemistry_updates is not None:
         from quiz_explanation_updates import unseal_chemistry_sections
-        chemistry_updates.extend(unseal_chemistry_sections(
-            (ROOT / "quiz-chemistry-supplement.enc.json").read_bytes(), private))
+        for supplement in sorted(ROOT.glob("quiz-chemistry-supplement*.enc.json")):
+            chemistry_updates.extend(unseal_chemistry_sections(supplement.read_bytes(), private))
     if public_updates is not None:
         from quiz_explanation_updates import unseal_sections
         public_updates.extend(unseal_sections(
@@ -309,11 +309,11 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
     _atomic_write(output / PACKAGE_NAME, package)
     # Verify a remembered key without fetching the Anki collection on other pages.
     chemistry_updates = []
-    supplement = ROOT / "quiz-chemistry-supplement.enc.json"
+    chemistry_supplements = sorted(ROOT.glob("quiz-chemistry-supplement*.enc.json"))
     public_updates = []
     public_supplement = ROOT / "quiz-public-center-supplement.enc.json"
     kwargs = {}
-    if supplement.is_file():
+    if chemistry_supplements:
         kwargs["chemistry_updates"] = chemistry_updates
     if public_supplement.is_file():
         kwargs["public_updates"] = public_updates
@@ -345,7 +345,8 @@ def write_snapshot_assets(output: Path, snapshot: dict, password: str, package: 
             specification = add_originals_to_specification(specification, english_originals)
         version = hashlib.sha256(hashlib.sha256(base).digest() + hashlib.sha256(specification).digest() + b"english-class-decks-v7-order-conditions").hexdigest()
         if chemistry_updates:
-            version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(supplement.read_bytes()).digest()).hexdigest()
+            for supplement in chemistry_supplements:
+                version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(supplement.read_bytes()).digest()).hexdigest()
         if public_updates:
             version = hashlib.sha256(bytes.fromhex(version) + hashlib.sha256(public_supplement.read_bytes()).digest()).hexdigest()
         if english_paper:
