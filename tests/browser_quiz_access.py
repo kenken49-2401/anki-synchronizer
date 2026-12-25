@@ -74,20 +74,31 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def exercise(browser, server, identity, image):
+def exercise(browser, server, identity, image, scenario):
     url = f"http://127.0.0.1:{server.server_port}/quiz.html"
-    context = browser.new_context(viewport={"width": 360, "height": 800})
+    context = browser.new_context(viewport={"width": 360 if scenario != "api" else 1280, "height": 800})
     requests, errors, downloads = [], [], []
 
     def media(route):
-        if not route.request.url.endswith("/" + identity + ".bin"):
+        parsed = urlsplit(route.request.url)
+        if not parsed.path.endswith("/" + identity + ".bin"):
             route.abort()
             return
-        downloads.append(identity)
-        if len(downloads) == 1:
-            route.fulfill(status=503, headers={"Access-Control-Allow-Origin": "*"})
+        domains = {"raw.githubusercontent.com", "cdn.jsdelivr.net", "api.github.com"}
+        assert parsed.hostname in domains
+        downloads.append(parsed.hostname)
+        headers = {"Access-Control-Allow-Origin": "*"}
+        attempt = len(downloads)
+        if attempt == 1 or (scenario == "retry" and attempt <= 3):
+            route.fulfill(status=503, headers=headers)
             return
-        route.fulfill(status=200, headers={"Access-Control-Allow-Origin": "*"}, body=image)
+        if scenario == "api" and attempt == 2:
+            # A corrupt ciphertext must never become an image; use the next transport.
+            route.fulfill(status=200, headers=headers, body=image[:-1] + bytes([image[-1] ^ 1]))
+            return
+        if parsed.hostname == "api.github.com":
+            assert "application/vnd.github.raw+json" in route.request.headers.get("accept", "")
+        route.fulfill(status=200, headers=headers, body=image)
 
     context.route(re.compile(r"^https://"), media)
     page = context.new_page()
@@ -108,12 +119,19 @@ def exercise(browser, server, identity, image):
     expect(page.locator("#app")).to_contain_text("Synthetic private question")
     img = page.get_by_alt_text("Synthetic diagram")
     retry = page.get_by_role("button", name="画像を再読み込み")
-    expect(retry).to_have_count(1)
-    retry.click()
+    if scenario == "retry":
+        expect(retry).to_have_count(1)
+        retry.click()
     expect(img).to_have_js_property("naturalWidth", 24)
     assert img.get_attribute("src").startswith("blob:")
     expect(page.get_by_role("link", name="Zoom")).to_have_attribute("href", img.get_attribute("src"))
-    assert len(downloads) == 2
+    expected = ["raw.githubusercontent.com", "cdn.jsdelivr.net"]
+    if scenario in ("api", "retry"):
+        expected.append("api.github.com")
+    if scenario == "retry":
+        expected.append("raw.githubusercontent.com")
+    assert downloads == expected, downloads
+    expect(retry).to_have_count(0)
     assert not page.evaluate("JSON.stringify(localStorage).includes('Synthetic private question')")
     assert all(req.method == "GET" and PASSWORD not in req.url for req in requests)
 
@@ -141,9 +159,9 @@ if __name__ == "__main__":
         Thread(target=server.serve_forever, daemon=True).start()
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=os.environ.get("ANKI_QUIZ_CHROMIUM"))
-            for program_update in (False, True):
+            for scenario, program_update in (("cdn", False), ("api", True), ("retry", True)):
                 server.files, identity, image = build(program_update)
-                exercise(browser, server, identity, image)
+                exercise(browser, server, identity, image, scenario)
             browser.close()
         server.shutdown()
-    print("Quiz authentication, encrypted image, integrity, recovery and shared logout passed")
+    print("Quiz authentication, CDN/API image fallback, integrity, retry and shared logout passed")

@@ -9,7 +9,13 @@ import { organizePublicCenter } from "./quiz-public-center.mjs";
 import {examCredits, mountImport} from "./quiz-exam-credit.mjs";
 import * as quizQuestionComments from "./quiz-comments.mjs";
 
-const mediaRoot = "https://raw.githubusercontent.com/kenken49-2401/anki-synchronizer/8f275c4567915bcd63d1e149e3bf3c2605506dc6/";
+// The assets are public ciphertext at a fixed revision; all three transports
+// return the same bytes and AES-GCM checks every asset before it is rendered.
+const mediaRepo = "kenken49-2401/anki-synchronizer";
+const mediaRevision = "8f275c4567915bcd63d1e149e3bf3c2605506dc6";
+const mediaRoot = `https://raw.githubusercontent.com/${mediaRepo}/${mediaRevision}/`;
+const mediaCdn = `https://cdn.jsdelivr.net/gh/${mediaRepo}@${mediaRevision}/`;
+const mediaApi = `https://api.github.com/repos/${mediaRepo}/contents/`;
 const encoder = new TextEncoder();
 const pathOf = path => path.split("?")[0].replace(/^\.\//, "");
 
@@ -78,6 +84,35 @@ function addTeachingContext(name, bank) {
   enrichedBanks.add(bank);
 }
 
+// Retry only the affected encrypted asset, not the entire quiz. A stalled
+// transport has a bounded timeout so the alternative can start promptly.
+async function loadMedia(key, name, id) {
+  const file = id + ".bin";
+  const sources = [
+    {url: mediaRoot + file, timeout: 3500},
+    {url: mediaCdn + file, timeout: 5500},
+    {url: mediaApi + file + "?ref=" + mediaRevision, timeout: 6500,
+      headers: {Accept: "application/vnd.github.raw+json"}},
+  ];
+  let lastError;
+  for (const {url, timeout, headers} of sources) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const response = await fetch(url, {cache: "default", credentials: "omit",
+        redirect: "error", headers, signal: controller.signal});
+      if (!response.ok) throw new Error("画像を取得できません。");
+      // Authentication precedes returning any bytes or creating an object URL.
+      return await unpack(key, name, response.arrayBuffer());
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError ?? new Error("画像を取得できません。");
+}
+
 function assetReader(key, {banks, media}, masterKey) {
   const loading = new Map();
   const englishFigureName="question-diagrams/en-seminar-9-3b-1c.svg";
@@ -88,10 +123,10 @@ function assetReader(key, {banks, media}, masterKey) {
     return true;
   };
   function load(name) {
-    if (!Object.hasOwn(media, name)) throw new Error("教材が見つかりません。");
+    const id = Object.hasOwn(media, name) ? media[name] : null;
+    if (typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)) throw new Error("教材が見つかりません。");
     if (!loading.has(name)) {
-      const request = unpack(key, name, encryptedFile(mediaRoot + media[name] + ".bin"))
-        .finally(() => loading.delete(name));
+      const request = loadMedia(key, name, id).finally(() => loading.delete(name));
       loading.set(name, request);
     }
     return loading.get(name);
